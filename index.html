@@ -57,7 +57,7 @@
           <button onclick="setRadius(50)" data-radius="50" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">50 mi</button>
         </div>
 
-        <input id="flavorSearch" type="text" oninput="renderLocations()" placeholder="Filter flavor (e.g. Caramel, Mint)..."
+        <input id="flavorSearch" type="text" oninput="renderLocations()" placeholder="Filter today's list..."
           class="w-full sm:w-56 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
       </div>
     </section>
@@ -73,22 +73,39 @@
       </div>
     </div>
 
-    <!-- Saved Favorites Drawer -->
-    <details class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+    <!-- Pre-Select Master Flavor Catalog Drawer -->
+    <details id="favDrawer" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
       <summary class="text-xs font-bold uppercase tracking-wider text-slate-300 cursor-pointer select-none flex items-center justify-between">
-        <span>⭐ Manage Saved Favorite Flavors</span>
-        <span class="text-slate-500 font-normal">Saved on device</span>
+        <span>⭐ Pick Favorite Flavors (<span id="drawerFavCount">0</span> Selected)</span>
+        <span class="text-blue-400 font-semibold">Browse Full List ▾</span>
       </summary>
-      <div class="mt-3 space-y-2.5">
+
+      <div class="mt-3 space-y-3">
+        <!-- Quick Filter / Custom Add -->
         <div class="flex gap-2">
-          <input id="customFavInput" type="text" placeholder="Add flavor keyword (e.g. Andes Mint, Cashew)"
-            onkeydown="if(event.key==='Enter') addCustomFavorite()"
-            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400" />
-          <button onclick="addCustomFavorite()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-1.5 rounded-lg">
-            + Add
+          <input id="catalogFilterInput" type="text" oninput="renderFlavorCatalog()"
+            placeholder="Filter full flavor list or add custom..."
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+          <button onclick="addCustomFromFilter()"
+            class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-2 rounded-lg shrink-0">
+            + Custom
           </button>
         </div>
-        <div id="favPills" class="flex flex-wrap gap-1.5"></div>
+
+        <!-- Active Selected Favorites Summary -->
+        <div id="selectedSummary" class="hidden pb-2 border-b border-slate-800">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider">Your Starred Flavors</span>
+            <button onclick="clearAllFavorites()" class="text-[11px] text-slate-400 hover:text-red-400">Clear All</button>
+          </div>
+          <div id="selectedPills" class="flex flex-wrap gap-1.5"></div>
+        </div>
+
+        <!-- All Culver's Flavors Grid -->
+        <div>
+          <p class="text-[11px] text-slate-400 mb-2">Tap any flavor below to star or unstar it:</p>
+          <div id="masterFlavorList" class="flex flex-wrap gap-1.5 max-h-64 overflow-y-auto pr-1"></div>
+        </div>
       </div>
     </details>
 
@@ -99,6 +116,50 @@
 
   <script>
     const PROXY_URL = "https://culvers-proxy.jamcphetridge.workers.dev";
+
+    // Master Culver's Flavor of the Day Catalog
+    const MASTER_FLAVORS = [
+      "Andes Mint Avalanche",
+      "Blackberry Cobbler",
+      "Butter Pecan",
+      "Caramel Cashew",
+      "Caramel Chocolate Pecan",
+      "Caramel Fudge Cookie Dough",
+      "Caramel Peanut Buttercup",
+      "Caramel Pecan",
+      "Caramel Turtle",
+      "Chocolate Caramel Twist",
+      "Chocolate Covered Strawberry",
+      "Chocolate Heath Crunch",
+      "Chocolate Volcano",
+      "Cookies & Cream",
+      "Crazy for Cookie Dough",
+      "Creamy Lemon Crumble",
+      "Dark Chocolate Decadence",
+      "Dark Chocolate PB Crunch",
+      "Devil's Food Cake",
+      "Double Strawberry",
+      "Dulce de Leche Cheesecake",
+      "Espresso Toffee Bar",
+      "Georgia Peach",
+      "Lemon Berry Layer Cake",
+      "Midnight Toffee",
+      "Mint Cookie",
+      "Mint Explosion",
+      "OREO Cookie Cheesecake",
+      "OREO Cookie Overload",
+      "OREO REESE'S Cheesecake",
+      "Peanut Butter Fudge Brownie",
+      "Pumpkin Pecan",
+      "Raspberry Cheesecake",
+      "Raspberry Cream",
+      "Really Reese's",
+      "Salted Double Caramel Pecan",
+      "Snickers Swirl",
+      "Turtle",
+      "Turtle Cheesecake",
+      "Turtle Dove"
+    ];
 
     // Default to Neenah, WI (54956)
     const DEFAULT_STATE = {
@@ -115,6 +176,7 @@
       ...JSON.parse(localStorage.getItem("culversRadarState") || "{}")
     };
 
+    let knownFlavors = [...MASTER_FLAVORS];
     let rawLocations = [];
 
     function saveState() {
@@ -124,13 +186,13 @@
 
     function updateUIControls() {
       document.getElementById("favCount").textContent = appState.favorites.length;
+      document.getElementById("drawerFavCount").textContent = appState.favorites.length;
+
       document.querySelectorAll(".radius-btn").forEach(btn => {
         const r = parseInt(btn.dataset.radius, 10);
-        if (r === appState.radius) {
-          btn.className = "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white";
-        } else {
-          btn.className = "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300";
-        }
+        btn.className = r === appState.radius
+          ? "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white"
+          : "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300";
       });
 
       const favBtn = document.getElementById("favFilterBtn");
@@ -143,21 +205,53 @@
         favStar.textContent = "☆";
       }
 
-      renderFavPills();
+      renderFlavorCatalog();
     }
 
-    function renderFavPills() {
-      const container = document.getElementById("favPills");
-      if (!appState.favorites.length) {
-        container.innerHTML = `<p class="text-xs text-slate-500">Tap the star next to any flavor below—or type a keyword above—to track it.</p>`;
+    function renderFlavorCatalog() {
+      const filterText = (document.getElementById("catalogFilterInput")?.value || "").trim().toLowerCase();
+      const selectedSummary = document.getElementById("selectedSummary");
+      const selectedPills = document.getElementById("selectedPills");
+      const masterList = document.getElementById("masterFlavorList");
+
+      if (appState.favorites.length > 0) {
+        selectedSummary.classList.remove("hidden");
+        selectedPills.innerHTML = appState.favorites
+          .slice()
+          .sort((a, b) => a.localeCompare(b))
+          .map(fav => `
+            <button onclick="toggleFavorite('${escapeJs(fav)}')"
+              class="inline-flex items-center gap-1 bg-amber-400 text-slate-950 text-xs font-bold px-2.5 py-1 rounded-full hover:bg-amber-300 transition">
+              ★ ${escapeHtml(fav)} <span class="ml-0.5 opacity-75">&times;</span>
+            </button>
+          `).join("");
+      } else {
+        selectedSummary.classList.add("hidden");
+      }
+
+      const allSorted = Array.from(new Set([...knownFlavors, ...appState.favorites]))
+        .sort((a, b) => a.localeCompare(b))
+        .filter(f => !filterText || f.toLowerCase().includes(filterText));
+
+      if (!allSorted.length) {
+        masterList.innerHTML = `<p class="text-xs text-slate-400">No matching flavor in the preset list—click <strong>+ Custom</strong> above to add "${escapeHtml(filterText)}".</p>`;
         return;
       }
-      container.innerHTML = appState.favorites.map(fav => `
-        <span class="inline-flex items-center gap-1.5 bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-medium px-2.5 py-1 rounded-full">
-          ★ ${escapeHtml(fav)}
-          <button onclick="toggleFavorite('${escapeJs(fav)}')" class="text-amber-300 hover:text-white font-bold ml-0.5">&times;</button>
-        </span>
-      `).join("");
+
+      masterList.innerHTML = allSorted.map(flavor => {
+        const isSelected = appState.favorites.some(f => f.toLowerCase() === flavor.toLowerCase());
+        return `
+          <button onclick="toggleFavorite('${escapeJs(flavor)}')"
+            class="text-xs px-2.5 py-1.5 rounded-full border transition text-left flex items-center gap-1.5 ${
+              isSelected
+                ? "bg-amber-500/25 border-amber-400 text-amber-200 font-bold"
+                : "bg-slate-950 border-slate-700/80 text-slate-300 hover:border-slate-500"
+            }">
+            <span>${isSelected ? "★" : "☆"}</span>
+            <span>${escapeHtml(flavor)}</span>
+          </button>
+        `;
+      }).join("");
     }
 
     function toggleFavorite(flavorName) {
@@ -172,16 +266,26 @@
       renderLocations();
     }
 
-    function addCustomFavorite() {
-      const input = document.getElementById("customFavInput");
+    function addCustomFromFilter() {
+      const input = document.getElementById("catalogFilterInput");
       const val = input.value.trim();
       if (!val) return;
       if (!appState.favorites.some(f => f.toLowerCase() === val.toLowerCase())) {
         appState.favorites.push(val);
-        saveState();
-        renderLocations();
+      }
+      if (!knownFlavors.some(f => f.toLowerCase() === val.toLowerCase())) {
+        knownFlavors.push(val);
       }
       input.value = "";
+      saveState();
+      renderLocations();
+    }
+
+    function clearAllFavorites() {
+      appState.favorites = [];
+      appState.onlyFavorites = false;
+      saveState();
+      renderLocations();
     }
 
     function toggleFavFilter() {
@@ -258,15 +362,22 @@
 
         rawLocations = geofences.map(g => {
           const meta = g.metadata || {};
-          const coords = g.geometryCenter?.coordinates || [0, 0]; // [lng, lat]
+          const coords = g.geometryCenter?.coordinates || [0, 0];
           const dist = calcDistanceMiles(appState.lat, appState.long, coords[1], coords[0]);
+          const flavorName = meta.flavorOfDayName || "Check Store Page";
+
+          // Auto-discover any new/seasonal flavors into the catalog
+          if (flavorName !== "Check Store Page" && !knownFlavors.some(f => f.toLowerCase() === flavorName.toLowerCase())) {
+            knownFlavors.push(flavorName);
+          }
+
           return {
             name: g.description || meta.name || "Culver's",
             street: meta.street || "",
             city: meta.city || "",
             state: meta.state || "",
             slug: meta.slug || "",
-            flavor: meta.flavorOfDayName || "Check Store Page",
+            flavor: flavorName,
             flavorDesc: meta.flavorOfDayDescription || "",
             flavorSlug: meta.flavorOfDaySlug || "",
             distance: dist
@@ -278,6 +389,7 @@
         document.getElementById("statusSubtitle").textContent =
           `${rawLocations.length} location${rawLocations.length === 1 ? "" : "s"} within ${appState.radius} mi of ${appState.label}`;
 
+        renderFlavorCatalog();
         renderLocations();
       } catch (err) {
         container.innerHTML = `
