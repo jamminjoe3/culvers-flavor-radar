@@ -1,0 +1,15 @@
+{
+  "name": "Culver's Flavor Radar",
+  "short_name": "Flavor Radar",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#020617",
+  "theme_color": "#005696",
+  "icons": [
+    {
+      "src": "https://cdn-icons-png.flaticon.com/512/938/938063.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
