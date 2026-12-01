@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Culver's Flavor Radar</title>
+  <meta name="theme-color" content="#005696" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen pb-20 font-sans">
+
+  <!-- Header -->
+  <header class="bg-[#005696] border-b border-blue-400/30 sticky top-0 z-30 shadow-lg">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div>
+        <h1 class="text-lg font-extrabold tracking-tight text-white flex items-center gap-2">
+          <span>🍨</span> Culver's Flavor Radar
+        </h1>
+        <p id="statusSubtitle" class="text-xs text-blue-100/80">Loading Fox Valley locations...</p>
+      </div>
+      <button id="favFilterBtn" onclick="toggleFavFilter()"
+        class="px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1.5">
+        <span id="favFilterStar">☆</span> Favorites (<span id="favCount">0</span>)
+      </button>
+    </div>
+  </header>
+
+  <main class="max-w-2xl mx-auto px-4 pt-4 space-y-4">
+
+    <!-- Search & Radius Controls -->
+    <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-md space-y-3">
+      <div class="flex gap-2">
+        <input id="zipInput" type="text" inputmode="numeric" maxlength="5" placeholder="ZIP Code (e.g. 54956)"
+          onkeydown="if(event.key==='Enter') searchByZip()"
+          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
+        <button onclick="searchByZip()"
+          class="bg-[#005696] hover:bg-blue-600 active:scale-95 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition">
+          Search
+        </button>
+        <button onclick="useCurrentLocation()" title="Use GPS"
+          class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-blue-300 font-semibold text-sm px-3.5 py-2.5 rounded-xl border border-slate-700 transition">
+          📍 GPS
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs text-slate-400 font-medium mr-1">Radius:</span>
+          <button onclick="setRadius(10)" data-radius="10" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">10 mi</button>
+          <button onclick="setRadius(25)" data-radius="25" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white">25 mi</button>
+          <button onclick="setRadius(50)" data-radius="50" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">50 mi</button>
+        </div>
+
+        <input id="flavorSearch" type="text" oninput="renderLocations()" placeholder="Filter flavor (e.g. Caramel, Mint)..."
+          class="w-full sm:w-56 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
+      </div>
+    </section>
+
+    <!-- Favorite Match Banner -->
+    <div id="matchBanner" class="hidden bg-amber-500/15 border border-amber-400/40 rounded-2xl p-3.5 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <span class="text-xl">🔥</span>
+        <div>
+          <p class="text-xs font-bold uppercase tracking-wider text-amber-300">Favorite Flavor Alert</p>
+          <p id="matchBannerText" class="text-sm text-amber-100 font-medium"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Saved Favorites Drawer -->
+    <details class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
+      <summary class="text-xs font-bold uppercase tracking-wider text-slate-300 cursor-pointer select-none flex items-center justify-between">
+        <span>⭐ Manage Saved Favorite Flavors</span>
+        <span class="text-slate-500 font-normal">Saved on device</span>
+      </summary>
+      <div class="mt-3 space-y-2.5">
+        <div class="flex gap-2">
+          <input id="customFavInput" type="text" placeholder="Add flavor keyword (e.g. Andes Mint, Cashew)"
+            onkeydown="if(event.key==='Enter') addCustomFavorite()"
+            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400" />
+          <button onclick="addCustomFavorite()" class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-1.5 rounded-lg">
+            + Add
+          </button>
+        </div>
+        <div id="favPills" class="flex flex-wrap gap-1.5"></div>
+      </div>
+    </details>
+
+    <!-- Results List -->
+    <section id="resultsContainer" class="space-y-3"></section>
+
+  </main>
+
+  <script>
+    const PROXY_URL = "https://culvers-proxy.jamcphetridge.workers.dev";
+
+    // Default to Neenah, WI (54956)
+    const DEFAULT_STATE = {
+      lat: 44.1858,
+      long: -88.4626,
+      label: "Neenah, WI (54956)",
+      radius: 25,
+      favorites: [],
+      onlyFavorites: false
+    };
+
+    let appState = {
+      ...DEFAULT_STATE,
+      ...JSON.parse(localStorage.getItem("culversRadarState") || "{}")
+    };
+
+    let rawLocations = [];
+
+    function saveState() {
+      localStorage.setItem("culversRadarState", JSON.stringify(appState));
+      updateUIControls();
+    }
+
+    function updateUIControls() {
+      document.getElementById("favCount").textContent = appState.favorites.length;
+      document.querySelectorAll(".radius-btn").forEach(btn => {
+        const r = parseInt(btn.dataset.radius, 10);
+        if (r === appState.radius) {
+          btn.className = "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white";
+        } else {
+          btn.className = "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300";
+        }
+      });
+
+      const favBtn = document.getElementById("favFilterBtn");
+      const favStar = document.getElementById("favFilterStar");
+      if (appState.onlyFavorites) {
+        favBtn.className = "px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-slate-950 transition flex items-center gap-1.5";
+        favStar.textContent = "★";
+      } else {
+        favBtn.className = "px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1.5";
+        favStar.textContent = "☆";
+      }
+
+      renderFavPills();
+    }
+
+    function renderFavPills() {
+      const container = document.getElementById("favPills");
+      if (!appState.favorites.length) {
+        container.innerHTML = `<p class="text-xs text-slate-500">Tap the star next to any flavor below—or type a keyword above—to track it.</p>`;
+        return;
+      }
+      container.innerHTML = appState.favorites.map(fav => `
+        <span class="inline-flex items-center gap-1.5 bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-medium px-2.5 py-1 rounded-full">
+          ★ ${escapeHtml(fav)}
+          <button onclick="toggleFavorite('${escapeJs(fav)}')" class="text-amber-300 hover:text-white font-bold ml-0.5">&times;</button>
+        </span>
+      `).join("");
+    }
+
+    function toggleFavorite(flavorName) {
+      if (!flavorName || flavorName === "Check Store Page") return;
+      const idx = appState.favorites.findIndex(f => f.toLowerCase() === flavorName.toLowerCase());
+      if (idx >= 0) {
+        appState.favorites.splice(idx, 1);
+      } else {
+        appState.favorites.push(flavorName);
+      }
+      saveState();
+      renderLocations();
+    }
+
+    function addCustomFavorite() {
+      const input = document.getElementById("customFavInput");
+      const val = input.value.trim();
+      if (!val) return;
+      if (!appState.favorites.some(f => f.toLowerCase() === val.toLowerCase())) {
+        appState.favorites.push(val);
+        saveState();
+        renderLocations();
+      }
+      input.value = "";
+    }
+
+    function toggleFavFilter() {
+      appState.onlyFavorites = !appState.onlyFavorites;
+      saveState();
+      renderLocations();
+    }
+
+    function setRadius(miles) {
+      appState.radius = miles;
+      saveState();
+      fetchLocations();
+    }
+
+    async function searchByZip() {
+      const zip = document.getElementById("zipInput").value.trim();
+      if (!/^\d{5}$/.test(zip)) {
+        alert("Please enter a valid 5-digit US ZIP code.");
+        return;
+      }
+      document.getElementById("statusSubtitle").textContent = `Looking up ZIP ${zip}...`;
+      try {
+        const res = await fetch(`https://api.zippopotam.us/us/${zip}`);
+        if (!res.ok) throw new Error("ZIP code not found");
+        const data = await res.json();
+        const place = data.places[0];
+        appState.lat = parseFloat(place.latitude);
+        appState.long = parseFloat(place.longitude);
+        appState.label = `${place["place name"]}, ${place["state abbreviation"]} (${zip})`;
+        saveState();
+        fetchLocations();
+      } catch (err) {
+        alert("Could not find coordinates for that ZIP code.");
+      }
+    }
+
+    function useCurrentLocation() {
+      if (!navigator.geolocation) {
+        alert("Geolocation is not supported by your browser.");
+        return;
+      }
+      document.getElementById("statusSubtitle").textContent = "Getting GPS coordinates...";
+      navigator.geolocation.getCurrentPosition(
+        pos => {
+          appState.lat = pos.coords.latitude;
+          appState.long = pos.coords.longitude;
+          appState.label = "Current GPS Location";
+          saveState();
+          fetchLocations();
+        },
+        () => alert("Location permission denied or unavailable.")
+      );
+    }
+
+    function calcDistanceMiles(lat1, lon1, lat2, lon2) {
+      const R = 3958.8;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat / 2) ** 2 +
+        Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    async function fetchLocations() {
+      const container = document.getElementById("resultsContainer");
+      document.getElementById("statusSubtitle").textContent = `Searching within ${appState.radius} mi of ${appState.label}...`;
+      container.innerHTML = `<div class="text-center py-12 text-slate-400 text-sm animate-pulse">Fetching live Culver's Flavor of the Day data...</div>`;
+
+      try {
+        const url = `${PROXY_URL}?lat=${appState.lat}&long=${appState.long}&radius=${appState.radius}`;
+        const res = await fetch(url);
+        const json = await res.json();
+        const geofences = json?.data?.geofences || [];
+
+        rawLocations = geofences.map(g => {
+          const meta = g.metadata || {};
+          const coords = g.geometryCenter?.coordinates || [0, 0]; // [lng, lat]
+          const dist = calcDistanceMiles(appState.lat, appState.long, coords[1], coords[0]);
+          return {
+            name: g.description || meta.name || "Culver's",
+            street: meta.street || "",
+            city: meta.city || "",
+            state: meta.state || "",
+            slug: meta.slug || "",
+            flavor: meta.flavorOfDayName || "Check Store Page",
+            flavorDesc: meta.flavorOfDayDescription || "",
+            flavorSlug: meta.flavorOfDaySlug || "",
+            distance: dist
+          };
+        })
+        .filter(loc => loc.distance <= appState.radius + 1)
+        .sort((a, b) => a.distance - b.distance);
+
+        document.getElementById("statusSubtitle").textContent =
+          `${rawLocations.length} location${rawLocations.length === 1 ? "" : "s"} within ${appState.radius} mi of ${appState.label}`;
+
+        renderLocations();
+      } catch (err) {
+        container.innerHTML = `
+          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200">
+            <p class="font-bold">Could not load Culver's API data.</p>
+            <p class="text-xs mt-1 text-red-300">Check your internet connection or Cloudflare Worker status.</p>
+          </div>`;
+      }
+    }
+
+    function isFavoriteFlavor(flavor) {
+      return appState.favorites.some(f => flavor.toLowerCase().includes(f.toLowerCase()));
+    }
+
+    function downloadCalendarReminder(storeName, address, flavor) {
+      const now = new Date();
+      const pad = n => String(n).padStart(2, "0");
+      const dateStr = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+      const ics = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "BEGIN:VEVENT",
+        `DTSTART:${dateStr}T120000`,
+        `DTEND:${dateStr}T130000`,
+        `SUMMARY:Culver's FOTD: ${flavor}`,
+        `LOCATION:${storeName} - ${address}`,
+        `DESCRIPTION:Today's Flavor of the Day at ${storeName} is ${flavor}!`,
+        "END:VEVENT",
+        "END:VCALENDAR"
+      ].join("\r\n");
+
+      const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `culvers-${flavor.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`;
+      link.click();
+    }
+
+    function renderLocations() {
+      const container = document.getElementById("resultsContainer");
+      const query = document.getElementById("flavorSearch").value.trim().toLowerCase();
+
+      const favMatches = rawLocations.filter(l => isFavoriteFlavor(l.flavor));
+      const banner = document.getElementById("matchBanner");
+      if (favMatches.length > 0) {
+        banner.classList.remove("hidden");
+        document.getElementById("matchBannerText").textContent =
+          favMatches.map(m => `${m.flavor} at ${m.city} (${m.distance.toFixed(1)} mi)`).join(" • ");
+      } else {
+        banner.classList.add("hidden");
+      }
+
+      const filtered = rawLocations.filter(loc => {
+        if (appState.onlyFavorites && !isFavoriteFlavor(loc.flavor)) return false;
+        if (query && !loc.flavor.toLowerCase().includes(query) && !loc.city.toLowerCase().includes(query) && !loc.flavorDesc.toLowerCase().includes(query)) return false;
+        return true;
+      });
+
+      if (!filtered.length) {
+        container.innerHTML = `<div class="text-center py-10 text-slate-400 text-sm">No locations match your current filter.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered.map(loc => {
+        const fav = isFavoriteFlavor(loc.flavor);
+        const fullAddr = `${loc.street}, ${loc.city}, ${loc.state}`;
+        const storeUrl = loc.slug ? `https://www.culvers.com/restaurants/${loc.slug}` : "https://www.culvers.com/flavor-of-the-day";
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent("Culver's " + fullAddr)}`;
+        const imgUrl = loc.flavorSlug ? `https://cdn.culvers.com/menu-item-detail/${loc.flavorSlug}` : "";
+
+        return `
+          <article class="rounded-2xl p-4 border transition shadow-sm ${
+            fav
+              ? "bg-gradient-to-br from-amber-950/50 to-slate-900 border-amber-400/60"
+              : "bg-slate-900 border-slate-800"
+          }">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-bold px-2 py-0.5 rounded-md bg-blue-500/20 text-blue-300">
+                    ${loc.distance.toFixed(1)} mi
+                  </span>
+                  <h2 class="text-sm font-bold text-white">${escapeHtml(loc.name)}</h2>
+                </div>
+                <p class="text-xs text-slate-400 mt-0.5">${escapeHtml(fullAddr)}</p>
+              </div>
+              <button onclick="toggleFavorite('${escapeJs(loc.flavor)}')"
+                title="Save as Favorite Flavor"
+                class="text-2xl leading-none px-1.5 py-0.5 rounded-lg hover:bg-white/10 transition ${
+                  fav ? "text-amber-400" : "text-slate-600 hover:text-amber-300"
+                }">
+                ${fav ? "★" : "☆"}
+              </button>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-800/80 flex items-center gap-3">
+              ${imgUrl ? `
+                <img src="${imgUrl}" alt="${escapeHtml(loc.flavor)}"
+                  onerror="this.style.display='none'"
+                  class="w-16 h-16 rounded-xl object-contain bg-slate-950/80 p-1 border border-slate-800 shrink-0" />
+              ` : ""}
+              <div class="min-w-0 flex-1">
+                <p class="text-[10px] uppercase tracking-wider font-semibold text-slate-400">Today's Flavor of the Day</p>
+                <p class="text-base font-extrabold leading-snug ${fav ? "text-amber-300" : "text-white"}">
+                  ${escapeHtml(loc.flavor)}
+                </p>
+                ${loc.flavorDesc ? `
+                  <p class="text-xs text-slate-400 mt-1 line-clamp-2 leading-relaxed">${escapeHtml(loc.flavorDesc)}</p>
+                ` : ""}
+              </div>
+            </div>
+
+            <div class="mt-3 flex flex-wrap gap-2 text-xs">
+              <a href="${storeUrl}" target="_blank" rel="noopener"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-blue-300 font-medium">
+                5-Day Calendar ↗
+              </a>
+              <a href="${mapsUrl}" target="_blank" rel="noopener"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium">
+                Directions ↗
+              </a>
+              <button onclick="downloadCalendarReminder('${escapeJs(loc.name)}', '${escapeJs(fullAddr)}', '${escapeJs(loc.flavor)}')"
+                class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-medium">
+                📅 Remind Me
+              </button>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    function escapeJs(str) {
+      return String(str).replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+    }
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+
+    updateUIControls();
+    fetchLocations();
+  </script>
+</body>
+</html>
