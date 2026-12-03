@@ -11,7 +11,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { -webkit-tap-highlight-color: transparent; }
-    /* Hide number input spin arrows for a cleaner look */
     input[type=number]::-webkit-inner-spin-button,
     input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     input[type=number] { -moz-appearance: textfield; }
@@ -26,7 +25,13 @@
         <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white flex items-center gap-1.5 truncate">
           <span>🍨</span> Culver's Flavor Radar
         </h1>
-        <p id="statusSubtitle" class="text-xs text-blue-100/85 truncate">Loading Fox Valley locations...</p>
+        <div class="flex items-center gap-2">
+          <p id="statusSubtitle" class="text-xs text-blue-100/85 truncate">Loading Fox Valley locations...</p>
+          <button onclick="fetchLocations(true)" title="Force Refresh"
+            class="shrink-0 text-[11px] text-blue-200 hover:text-white underline">
+            ↻
+          </button>
+        </div>
       </div>
       <button id="favFilterBtn" onclick="toggleFavFilter()"
         class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1">
@@ -62,7 +67,7 @@
           <button onclick="setRadius(25)" data-radius="25" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white">25 mi</button>
           <button onclick="setRadius(50)" data-radius="50" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">50 mi</button>
           <div id="customRadiusWrap" class="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 focus-within:border-blue-400 transition">
-            <input id="customRadiusInput" type="number" inputmode="numeric" min="1" max="250"
+            <input id="customRadiusInput" type="number" inputmode="numeric" min="1" max="100"
               placeholder="Custom"
               onkeydown="if(event.key==='Enter') applyCustomRadius()"
               onchange="applyCustomRadius()"
@@ -76,6 +81,12 @@
           class="w-full sm:w-52 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
       </div>
     </section>
+
+    <!-- Stale Cache Notice -->
+    <div id="cacheNotice" class="hidden bg-slate-800/80 border border-slate-700 rounded-xl px-3.5 py-2 text-xs text-slate-300 flex items-center justify-between">
+      <span id="cacheNoticeText">Showing cached flavors while Culver's API cools down.</span>
+      <button onclick="fetchLocations(true)" class="text-blue-300 font-bold hover:underline ml-2 shrink-0">Retry Live</button>
+    </div>
 
     <!-- Favorite Match Banner -->
     <div id="matchBanner" class="hidden bg-amber-500/15 border border-amber-400/40 rounded-2xl p-3.5 flex items-center justify-between">
@@ -129,6 +140,8 @@
   <script>
     const PROXY_URL = "https://culvers-proxy.jamcphetridge.workers.dev";
     const PRESET_RADII = [10, 25, 50];
+    const CACHE_KEY = "culversRadarCacheV2";
+    const CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes
 
     const MASTER_FLAVORS = [
       "Andes Mint Avalanche",
@@ -207,11 +220,39 @@
     }
 
     let knownFlavors = [...MASTER_FLAVORS];
-    let rawLocations = [];
+    let masterAreaLocations = [];
+    let loadedMaxRadius = 0;
 
     function saveState() {
       localStorage.setItem("culversRadarState", JSON.stringify(appState));
       updateUIControls();
+    }
+
+    function getCacheKeyForCoords(lat, long) {
+      return `${Number(lat).toFixed(2)}_${Number(long).toFixed(2)}_${new Date().toDateString()}`;
+    }
+
+    function readDeviceCache(lat, long) {
+      try {
+        const allCache = JSON.parse(localStorage.getItem(CACHE_KEY) || "{}");
+        return allCache[getCacheKeyForCoords(lat, long)] || null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    function writeDeviceCache(lat, long, maxRadius, locations) {
+      try {
+        const key = getCacheKeyForCoords(lat, long);
+        const payload = {
+          [key]: {
+            timestamp: Date.now(),
+            maxRadius,
+            locations
+          }
+        };
+        localStorage.setItem(CACHE_KEY, JSON.stringify(payload));
+      } catch (_) {}
     }
 
     function resetFiltersAndLocation() {
@@ -222,7 +263,7 @@
       appState.onlyFavorites = false;
       document.getElementById("flavorSearch").value = "";
       saveState();
-      fetchLocations();
+      fetchLocations(false);
     }
 
     function updateUIControls() {
@@ -346,16 +387,21 @@
       renderLocations();
     }
 
+    // Instant if within already-loaded radius; expands fetch on demand if >25 mi requested
     function setRadius(miles) {
       appState.radius = miles;
       saveState();
-      fetchLocations();
+      if (miles <= loadedMaxRadius && masterAreaLocations.length > 0) {
+        renderLocations();
+      } else {
+        fetchLocations(false);
+      }
     }
 
     function applyCustomRadius() {
       const input = document.getElementById("customRadiusInput");
       const val = parseInt(input.value, 10);
-      if (!Number.isFinite(val) || val < 1 || val > 250) {
+      if (!Number.isFinite(val) || val < 1 || val > 100) {
         input.value = PRESET_RADII.includes(appState.radius) ? "" : appState.radius;
         return;
       }
@@ -379,8 +425,9 @@
         appState.lat = parseFloat(place.latitude);
         appState.long = parseFloat(place.longitude);
         appState.label = `${place["place name"]}, ${place["state abbreviation"]} (${zip})`;
+        loadedMaxRadius = 0;
         saveState();
-        fetchLocations();
+        fetchLocations(false);
       } catch (err) {
         alert("Could not find coordinates for that ZIP code.");
       }
@@ -397,8 +444,9 @@
           appState.lat = pos.coords.latitude;
           appState.long = pos.coords.longitude;
           appState.label = "Current GPS Location";
+          loadedMaxRadius = 0;
           saveState();
-          fetchLocations();
+          fetchLocations(false);
         },
         () => alert("Location permission denied or unavailable.")
       );
@@ -413,63 +461,93 @@
       return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
     }
 
-    async function fetchLocations() {
+    function hydrateMasterLocations(geofences) {
+      return geofences.map(g => {
+        const meta = g.metadata || {};
+        const coords = g.geometryCenter?.coordinates || [0, 0];
+        const dist = calcDistanceMiles(appState.lat, appState.long, coords[1], coords[0]);
+        const flavorName = meta.flavorOfDayName || "Check Store Page";
+
+        if (flavorName !== "Check Store Page" && !knownFlavors.some(f => f.toLowerCase() === flavorName.toLowerCase())) {
+          knownFlavors.push(flavorName);
+        }
+
+        return {
+          name: g.description || meta.name || "Culver's",
+          street: meta.street || "",
+          city: meta.city || "",
+          state: meta.state || "",
+          slug: meta.slug || "",
+          flavor: flavorName,
+          flavorDesc: meta.flavorOfDayDescription || "",
+          flavorSlug: meta.flavorOfDaySlug || "",
+          distance: dist
+        };
+      }).sort((a, b) => a.distance - b.distance);
+    }
+
+    async function fetchLocations(forceRefresh = false) {
       const container = document.getElementById("resultsContainer");
-      document.getElementById("statusSubtitle").textContent = `Searching within ${appState.radius} mi of ${appState.label}...`;
-      container.innerHTML = `<div class="text-center py-12 text-slate-400 text-sm animate-pulse">Fetching live Culver's Flavor of the Day data...</div>`;
+      const cacheNotice = document.getElementById("cacheNotice");
+      cacheNotice.classList.add("hidden");
+
+      // Default fetch radius is 25 mi for fast initial load; expands if user asks for >25 mi
+      const targetRadius = Math.max(25, appState.radius);
+      const cached = readDeviceCache(appState.lat, appState.long);
+      const isFreshCache = cached &&
+        (Date.now() - cached.timestamp < CACHE_TTL_MS) &&
+        (cached.maxRadius || 25) >= targetRadius;
+
+      if (!forceRefresh && isFreshCache && cached.locations?.length > 0) {
+        masterAreaLocations = cached.locations;
+        loadedMaxRadius = cached.maxRadius || 25;
+        renderFlavorCatalog();
+        renderLocations();
+        return;
+      }
+
+      document.getElementById("statusSubtitle").textContent =
+        targetRadius > 25
+          ? `Expanding search to ${targetRadius} mi around ${appState.label}...`
+          : `Loading flavors within 25 mi of ${appState.label}...`;
+
+      if (!masterAreaLocations.length) {
+        container.innerHTML = `<div class="text-center py-12 text-slate-400 text-sm animate-pulse">Fetching live Culver's Flavor of the Day data...</div>`;
+      }
 
       try {
-        const url = `${PROXY_URL}?lat=${appState.lat}&long=${appState.long}&radius=${appState.radius}`;
+        const url = `${PROXY_URL}?lat=${appState.lat.toFixed(2)}&long=${appState.long.toFixed(2)}&radius=${targetRadius}`;
         const res = await fetch(url);
         const json = await res.json();
         const geofences = json?.data?.geofences || [];
 
-        rawLocations = geofences.map(g => {
-          const meta = g.metadata || {};
-          const coords = g.geometryCenter?.coordinates || [0, 0];
-          const dist = calcDistanceMiles(appState.lat, appState.long, coords[1], coords[0]);
-          const flavorName = meta.flavorOfDayName || "Check Store Page";
-
-          if (flavorName !== "Check Store Page" && !knownFlavors.some(f => f.toLowerCase() === flavorName.toLowerCase())) {
-            knownFlavors.push(flavorName);
-          }
-
-          return {
-            name: g.description || meta.name || "Culver's",
-            street: meta.street || "",
-            city: meta.city || "",
-            state: meta.state || "",
-            slug: meta.slug || "",
-            flavor: flavorName,
-            flavorDesc: meta.flavorOfDayDescription || "",
-            flavorSlug: meta.flavorOfDaySlug || "",
-            distance: dist
-          };
-        })
-        .filter(loc => loc.distance <= appState.radius + 1)
-        .sort((a, b) => a.distance - b.distance);
-
-        // If GPS/saved spot returned 0 locations, auto-fallback to Neenah 25 mi once
-        if (rawLocations.length === 0 && (appState.lat !== DEFAULT_STATE.lat || appState.radius < 25)) {
-          appState.lat = DEFAULT_STATE.lat;
-          appState.long = DEFAULT_STATE.long;
-          appState.label = DEFAULT_STATE.label;
-          appState.radius = 25;
-          saveState();
-          return fetchLocations();
+        if (!res.ok || geofences.length === 0) {
+          throw new Error(json?.error || "Empty response from Culver's API");
         }
 
-        document.getElementById("statusSubtitle").textContent =
-          `${rawLocations.length} location${rawLocations.length === 1 ? "" : "s"} within ${appState.radius} mi of ${appState.label}`;
-
+        masterAreaLocations = hydrateMasterLocations(geofences);
+        loadedMaxRadius = targetRadius;
+        writeDeviceCache(appState.lat, appState.long, targetRadius, masterAreaLocations);
         renderFlavorCatalog();
         renderLocations();
       } catch (err) {
+        if (cached && cached.locations?.length > 0) {
+          masterAreaLocations = cached.locations;
+          loadedMaxRadius = cached.maxRadius || 25;
+          const minsAgo = Math.max(1, Math.round((Date.now() - cached.timestamp) / 60000));
+          document.getElementById("cacheNoticeText").textContent =
+            `Showing saved flavors from ${minsAgo}m ago (Culver's API temporarily busy).`;
+          cacheNotice.classList.remove("hidden");
+          renderFlavorCatalog();
+          renderLocations();
+          return;
+        }
+
         container.innerHTML = `
-          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200 space-y-2">
-            <p class="font-bold">Could not load Culver's API data.</p>
-            <p class="text-xs text-red-300">Error: ${escapeHtml(err.message)}</p>
-            <button onclick="fetchLocations()" class="px-3 py-1.5 bg-red-500/30 hover:bg-red-500/40 rounded-lg text-xs font-bold">Retry</button>
+          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200 space-y-2.5">
+            <p class="font-bold">Culver's API is temporarily rate-limiting requests.</p>
+            <p class="text-xs text-red-300">Wait ~60 seconds and tap Retry—once loaded, results stay cached on your device.</p>
+            <button onclick="fetchLocations(true)" class="px-3.5 py-1.5 bg-red-500/30 hover:bg-red-500/40 rounded-lg text-xs font-bold">Retry Now</button>
           </div>`;
       }
     }
@@ -506,7 +584,12 @@
       const container = document.getElementById("resultsContainer");
       const query = document.getElementById("flavorSearch").value.trim().toLowerCase();
 
-      const favMatches = rawLocations.filter(l => isFavoriteFlavor(l.flavor));
+      const inRadius = masterAreaLocations.filter(loc => loc.distance <= appState.radius + 0.5);
+
+      document.getElementById("statusSubtitle").textContent =
+        `${inRadius.length} location${inRadius.length === 1 ? "" : "s"} within ${appState.radius} mi of ${appState.label}`;
+
+      const favMatches = inRadius.filter(l => isFavoriteFlavor(l.flavor));
       const banner = document.getElementById("matchBanner");
       if (favMatches.length > 0) {
         banner.classList.remove("hidden");
@@ -516,18 +599,19 @@
         banner.classList.add("hidden");
       }
 
-      if (rawLocations.length === 0) {
+      if (inRadius.length === 0 && masterAreaLocations.length > 0) {
         container.innerHTML = `
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
-            <p class="text-sm text-slate-300 font-semibold">0 Culver's locations returned for ${escapeHtml(appState.label)}.</p>
-            <button onclick="resetFiltersAndLocation()" class="px-4 py-2 bg-[#005696] hover:bg-blue-600 text-white text-xs font-bold rounded-xl">
-              Reset to Neenah (25 mi)
+            <p class="text-sm text-slate-300 font-semibold">No Culver's within ${appState.radius} mi of ${escapeHtml(appState.label)}.</p>
+            <p class="text-xs text-slate-400">Nearest store is ${masterAreaLocations[0].distance.toFixed(1)} mi away in ${escapeHtml(masterAreaLocations[0].city)}.</p>
+            <button onclick="setRadius(50)" class="px-4 py-2 bg-[#005696] hover:bg-blue-600 text-white text-xs font-bold rounded-xl">
+              Expand to 50 mi
             </button>
           </div>`;
         return;
       }
 
-      const filtered = rawLocations.filter(loc => {
+      const filtered = inRadius.filter(loc => {
         if (appState.onlyFavorites && !isFavoriteFlavor(loc.flavor)) return false;
         if (query && !loc.flavor.toLowerCase().includes(query) && !loc.city.toLowerCase().includes(query) && !loc.flavorDesc.toLowerCase().includes(query)) return false;
         return true;
@@ -536,9 +620,9 @@
       if (!filtered.length) {
         container.innerHTML = `
           <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
-            <p class="text-sm text-slate-300 font-semibold">All ${rawLocations.length} locations are hidden by an active filter.</p>
+            <p class="text-sm text-slate-300 font-semibold">All ${inRadius.length} locations are hidden by an active filter.</p>
             <button onclick="resetFiltersAndLocation()" class="px-4 py-2 bg-[#005696] hover:bg-blue-600 text-white text-xs font-bold rounded-xl">
-              Show All ${rawLocations.length} Locations
+              Show All ${inRadius.length} Locations
             </button>
           </div>`;
         return;
@@ -625,7 +709,7 @@
     }
 
     updateUIControls();
-    fetchLocations();
+    fetchLocations(false);
   </script>
 </body>
 </html>
