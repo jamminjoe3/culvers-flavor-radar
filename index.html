@@ -17,16 +17,17 @@
 
   <!-- Header -->
   <header class="bg-[#005696] border-b border-blue-400/30 sticky top-0 z-30 shadow-lg">
-    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between">
-      <div>
-        <h1 class="text-lg font-extrabold tracking-tight text-white flex items-center gap-2">
+    <div class="max-w-2xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="min-w-0 flex-1">
+        <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white flex items-center gap-1.5 truncate">
           <span>🍨</span> Culver's Flavor Radar
         </h1>
-        <p id="statusSubtitle" class="text-xs text-blue-100/80">Loading Fox Valley locations...</p>
+        <p id="statusSubtitle" class="text-xs text-blue-100/85 truncate">Loading Fox Valley locations...</p>
       </div>
       <button id="favFilterBtn" onclick="toggleFavFilter()"
-        class="px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1.5">
-        <span id="favFilterStar">☆</span> Favorites (<span id="favCount">0</span>)
+        class="shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1">
+        <span id="favFilterStar">☆</span>
+        <span>Favorites (<span id="favCount">0</span>)</span>
       </button>
     </div>
   </header>
@@ -35,30 +36,32 @@
 
     <!-- Search & Radius Controls -->
     <section class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 shadow-md space-y-3">
-      <div class="flex gap-2">
-        <input id="zipInput" type="text" inputmode="numeric" maxlength="5" placeholder="ZIP Code (e.g. 54956)"
+      <div class="flex items-center gap-2">
+        <input id="zipInput" type="text" inputmode="numeric" maxlength="5" autocomplete="off"
+          placeholder="ZIP (e.g. 54956)"
           onkeydown="if(event.key==='Enter') searchByZip()"
-          class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
+          class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
         <button onclick="searchByZip()"
-          class="bg-[#005696] hover:bg-blue-600 active:scale-95 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition">
+          class="shrink-0 whitespace-nowrap bg-[#005696] hover:bg-blue-600 active:scale-95 text-white font-semibold text-sm px-4 py-2.5 rounded-xl transition">
           Search
         </button>
         <button onclick="useCurrentLocation()" title="Use GPS"
-          class="bg-slate-800 hover:bg-slate-700 active:scale-95 text-blue-300 font-semibold text-sm px-3.5 py-2.5 rounded-xl border border-slate-700 transition">
+          class="shrink-0 whitespace-nowrap bg-slate-800 hover:bg-slate-700 active:scale-95 text-blue-300 font-semibold text-sm px-3 py-2.5 rounded-xl border border-slate-700 transition">
           📍 GPS
         </button>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-        <div class="flex items-center gap-1.5">
-          <span class="text-xs text-slate-400 font-medium mr-1">Radius:</span>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-xs text-slate-400 font-medium mr-0.5">Radius:</span>
           <button onclick="setRadius(10)" data-radius="10" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">10 mi</button>
           <button onclick="setRadius(25)" data-radius="25" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white">25 mi</button>
           <button onclick="setRadius(50)" data-radius="50" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">50 mi</button>
         </div>
 
-        <input id="flavorSearch" type="text" oninput="renderLocations()" placeholder="Filter today's list..."
-          class="w-full sm:w-56 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
+        <input id="flavorSearch" type="search" autocomplete="off" oninput="renderLocations()"
+          placeholder="Filter today's list..."
+          class="w-full sm:w-52 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-blue-400" />
       </div>
     </section>
 
@@ -75,24 +78,22 @@
 
     <!-- Pre-Select Master Flavor Catalog Drawer -->
     <details id="favDrawer" class="bg-slate-900 border border-slate-800 rounded-2xl p-3.5">
-      <summary class="text-xs font-bold uppercase tracking-wider text-slate-300 cursor-pointer select-none flex items-center justify-between">
-        <span>⭐ Pick Favorite Flavors (<span id="drawerFavCount">0</span> Selected)</span>
-        <span class="text-blue-400 font-semibold">Browse Full List ▾</span>
+      <summary class="text-xs font-bold uppercase tracking-wider text-slate-300 cursor-pointer select-none flex items-center justify-between gap-2">
+        <span class="truncate">⭐ Pick Favorite Flavors (<span id="drawerFavCount">0</span>)</span>
+        <span class="shrink-0 whitespace-nowrap text-blue-400 font-semibold">Full List ▾</span>
       </summary>
 
       <div class="mt-3 space-y-3">
-        <!-- Quick Filter / Custom Add -->
-        <div class="flex gap-2">
-          <input id="catalogFilterInput" type="text" oninput="renderFlavorCatalog()"
-            placeholder="Filter full flavor list or add custom..."
-            class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+        <div class="flex items-center gap-2">
+          <input id="catalogFilterInput" type="search" autocomplete="off" oninput="renderFlavorCatalog()"
+            placeholder="Filter flavors or add custom..."
+            class="min-w-0 flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
           <button onclick="addCustomFromFilter()"
-            class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-2 rounded-lg shrink-0">
+            class="shrink-0 whitespace-nowrap bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs px-3 py-2 rounded-lg">
             + Custom
           </button>
         </div>
 
-        <!-- Active Selected Favorites Summary -->
         <div id="selectedSummary" class="hidden pb-2 border-b border-slate-800">
           <div class="flex items-center justify-between mb-1.5">
             <span class="text-[11px] font-semibold text-amber-300 uppercase tracking-wider">Your Starred Flavors</span>
@@ -101,7 +102,6 @@
           <div id="selectedPills" class="flex flex-wrap gap-1.5"></div>
         </div>
 
-        <!-- All Culver's Flavors Grid -->
         <div>
           <p class="text-[11px] text-slate-400 mb-2">Tap any flavor below to star or unstar it:</p>
           <div id="masterFlavorList" class="flex flex-wrap gap-1.5 max-h-64 overflow-y-auto pr-1"></div>
@@ -117,7 +117,6 @@
   <script>
     const PROXY_URL = "https://culvers-proxy.jamcphetridge.workers.dev";
 
-    // Master Culver's Flavor of the Day Catalog
     const MASTER_FLAVORS = [
       "Andes Mint Avalanche",
       "Blackberry Cobbler",
@@ -161,7 +160,6 @@
       "Turtle Dove"
     ];
 
-    // Default to Neenah, WI (54956)
     const DEFAULT_STATE = {
       lat: 44.1858,
       long: -88.4626,
@@ -171,10 +169,29 @@
       onlyFavorites: false
     };
 
+    let saved = {};
+    try {
+      saved = JSON.parse(localStorage.getItem("culversRadarState") || "{}");
+    } catch (e) {
+      saved = {};
+    }
+
     let appState = {
       ...DEFAULT_STATE,
-      ...JSON.parse(localStorage.getItem("culversRadarState") || "{}")
+      ...saved
     };
+
+    if (!Number.isFinite(appState.lat) || !Number.isFinite(appState.long)) {
+      appState.lat = DEFAULT_STATE.lat;
+      appState.long = DEFAULT_STATE.long;
+      appState.label = DEFAULT_STATE.label;
+    }
+    if (!Number.isFinite(appState.radius) || appState.radius <= 0) {
+      appState.radius = 25;
+    }
+    if (!Array.isArray(appState.favorites)) {
+      appState.favorites = [];
+    }
 
     let knownFlavors = [...MASTER_FLAVORS];
     let rawLocations = [];
@@ -182,6 +199,17 @@
     function saveState() {
       localStorage.setItem("culversRadarState", JSON.stringify(appState));
       updateUIControls();
+    }
+
+    function resetFiltersAndLocation() {
+      appState.lat = DEFAULT_STATE.lat;
+      appState.long = DEFAULT_STATE.long;
+      appState.label = DEFAULT_STATE.label;
+      appState.radius = 25;
+      appState.onlyFavorites = false;
+      document.getElementById("flavorSearch").value = "";
+      saveState();
+      fetchLocations();
     }
 
     function updateUIControls() {
@@ -198,10 +226,10 @@
       const favBtn = document.getElementById("favFilterBtn");
       const favStar = document.getElementById("favFilterStar");
       if (appState.onlyFavorites) {
-        favBtn.className = "px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-slate-950 transition flex items-center gap-1.5";
+        favBtn.className = "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold bg-amber-400 text-slate-950 transition flex items-center gap-1";
         favStar.textContent = "★";
       } else {
-        favBtn.className = "px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1.5";
+        favBtn.className = "shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-bold border border-white/30 bg-white/10 text-white transition flex items-center gap-1";
         favStar.textContent = "☆";
       }
 
@@ -366,7 +394,6 @@
           const dist = calcDistanceMiles(appState.lat, appState.long, coords[1], coords[0]);
           const flavorName = meta.flavorOfDayName || "Check Store Page";
 
-          // Auto-discover any new/seasonal flavors into the catalog
           if (flavorName !== "Check Store Page" && !knownFlavors.some(f => f.toLowerCase() === flavorName.toLowerCase())) {
             knownFlavors.push(flavorName);
           }
@@ -386,6 +413,16 @@
         .filter(loc => loc.distance <= appState.radius + 1)
         .sort((a, b) => a.distance - b.distance);
 
+        // If GPS/saved spot returned 0 locations, auto-fallback to Neenah 25 mi once
+        if (rawLocations.length === 0 && (appState.lat !== DEFAULT_STATE.lat || appState.radius < 25)) {
+          appState.lat = DEFAULT_STATE.lat;
+          appState.long = DEFAULT_STATE.long;
+          appState.label = DEFAULT_STATE.label;
+          appState.radius = 25;
+          saveState();
+          return fetchLocations();
+        }
+
         document.getElementById("statusSubtitle").textContent =
           `${rawLocations.length} location${rawLocations.length === 1 ? "" : "s"} within ${appState.radius} mi of ${appState.label}`;
 
@@ -393,9 +430,10 @@
         renderLocations();
       } catch (err) {
         container.innerHTML = `
-          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200">
+          <div class="bg-red-950/50 border border-red-500/40 rounded-2xl p-4 text-sm text-red-200 space-y-2">
             <p class="font-bold">Could not load Culver's API data.</p>
-            <p class="text-xs mt-1 text-red-300">Check your internet connection or Cloudflare Worker status.</p>
+            <p class="text-xs text-red-300">Error: ${escapeHtml(err.message)}</p>
+            <button onclick="fetchLocations()" class="px-3 py-1.5 bg-red-500/30 hover:bg-red-500/40 rounded-lg text-xs font-bold">Retry</button>
           </div>`;
       }
     }
@@ -442,6 +480,17 @@
         banner.classList.add("hidden");
       }
 
+      if (rawLocations.length === 0) {
+        container.innerHTML = `
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+            <p class="text-sm text-slate-300 font-semibold">0 Culver's locations returned for ${escapeHtml(appState.label)}.</p>
+            <button onclick="resetFiltersAndLocation()" class="px-4 py-2 bg-[#005696] hover:bg-blue-600 text-white text-xs font-bold rounded-xl">
+              Reset to Neenah (25 mi)
+            </button>
+          </div>`;
+        return;
+      }
+
       const filtered = rawLocations.filter(loc => {
         if (appState.onlyFavorites && !isFavoriteFlavor(loc.flavor)) return false;
         if (query && !loc.flavor.toLowerCase().includes(query) && !loc.city.toLowerCase().includes(query) && !loc.flavorDesc.toLowerCase().includes(query)) return false;
@@ -449,7 +498,13 @@
       });
 
       if (!filtered.length) {
-        container.innerHTML = `<div class="text-center py-10 text-slate-400 text-sm">No locations match your current filter.</div>`;
+        container.innerHTML = `
+          <div class="bg-slate-900 border border-slate-800 rounded-2xl p-6 text-center space-y-3">
+            <p class="text-sm text-slate-300 font-semibold">All ${rawLocations.length} locations are hidden by an active filter.</p>
+            <button onclick="resetFiltersAndLocation()" class="px-4 py-2 bg-[#005696] hover:bg-blue-600 text-white text-xs font-bold rounded-xl">
+              Show All ${rawLocations.length} Locations
+            </button>
+          </div>`;
         return;
       }
 
