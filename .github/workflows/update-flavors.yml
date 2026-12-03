@@ -2,9 +2,10 @@ name: Update Culver's Flavors
 
 on:
   schedule:
-    # Runs daily at 12:15 UTC (6:15 AM CST / 7:15 AM CDT)
-    - cron: '15 12 * * *'
-  workflow_dispatch: # Allows manual 1-click run anytime
+    # Runs at 3:00 AM CST (9:00 UTC) and a backup pass at 5:00 AM CST (11:00 UTC)
+    - cron: '0 9 * * *'
+    - cron: '0 11 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -15,26 +16,56 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch Culver's Locations & Flavors
+      - name: Fetch All US Culver's Locations & Flavors
         run: |
-          curl -sS "https://www.culvers.com/api/locator/getLocations?lat=44.1858&long=-88.4626&radius=241401&limit=200&layer=" \
-            -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
-            -H "Accept: application/json" \
-            -o raw.json
-
           python3 -c '
-          import json, datetime
-          with open("raw.json") as f:
-              data = json.load(f)
-          geofences = data.get("data", {}).get("geofences", [])
-          assert len(geofences) > 0, "Empty geofences returned"
+          import urllib.request, json, datetime, time
+
+          hubs = [
+              (44.19, -88.46),  # WI / Upper MI / N. IL
+              (41.88, -87.63),  # IL / IN / S. MI / OH
+              (44.98, -93.27),  # MN / IA / Dakotas
+              (39.10, -94.58),  # MO / KS / NE
+              (36.16, -86.78),  # TN / KY / N. AL / N. GA
+              (35.23, -80.84),  # NC / SC / E. GA
+              (28.54, -81.38),  # FL / S. GA / S. AL
+              (32.78, -96.80),  # TX / AR
+              (39.74, -104.99), # CO / WY
+              (40.76, -111.89), # UT / ID
+              (33.45, -112.07), # AZ (Phoenix / Lake Havasu / Tucson)
+          ]
+
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json",
+          }
+
+          by_id = {}
+          for lat, lon in hubs:
+              url = f"https://www.culvers.com/api/locator/getLocations?lat={lat}&long={lon}&radius=560000&limit=300&layer="
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      payload = json.loads(resp.read().decode("utf-8"))
+                      for g in payload.get("data", {}).get("geofences", []):
+                          meta = g.get("metadata", {})
+                          key = meta.get("restaurantNumber") or meta.get("slug") or g.get("description")
+                          if key:
+                              by_id[key] = g
+              except Exception as e:
+                  print(f"Hub ({lat}, {lon}) warning: {e}")
+              time.sleep(0.5)
+
+          geofences = list(by_id.values())
+          assert len(geofences) > 500, f"Expected 900+ stores, got {len(geofences)}"
+
           out = {
               "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
               "geofences": geofences
           }
           with open("data.json", "w") as f:
               json.dump(out, f, separators=(",", ":"))
-          print(f"Saved {len(geofences)} locations")
+          print(f"Saved {len(geofences)} unique US Culver'\''s locations")
           '
 
       - name: Commit updated data.json
@@ -42,5 +73,5 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data.json
-          git diff --staged --quiet || git commit -m "Update daily flavors"
+          git diff --staged --quiet || git commit -m "Update daily US flavors"
           git push
