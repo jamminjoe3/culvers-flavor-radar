@@ -1,0 +1,46 @@
+name: Update Culver's Flavors
+
+on:
+  schedule:
+    # Runs daily at 12:15 UTC (6:15 AM CST / 7:15 AM CDT)
+    - cron: '15 12 * * *'
+  workflow_dispatch: # Allows manual 1-click run anytime
+
+permissions:
+  contents: write
+
+jobs:
+  fetch-culvers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Culver's Locations & Flavors
+        run: |
+          curl -sS "https://www.culvers.com/api/locator/getLocations?lat=44.1858&long=-88.4626&radius=241401&limit=200&layer=" \
+            -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" \
+            -H "Accept: application/json" \
+            -o raw.json
+
+          python3 -c '
+          import json, datetime
+          with open("raw.json") as f:
+              data = json.load(f)
+          geofences = data.get("data", {}).get("geofences", [])
+          assert len(geofences) > 0, "Empty geofences returned"
+          out = {
+              "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "geofences": geofences
+          }
+          with open("data.json", "w") as f:
+              json.dump(out, f, separators=(",", ":"))
+          print(f"Saved {len(geofences)} locations")
+          '
+
+      - name: Commit updated data.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data.json
+          git diff --staged --quiet || git commit -m "Update daily flavors"
+          git push
