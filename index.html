@@ -11,6 +11,10 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body { -webkit-tap-highlight-color: transparent; }
+    /* Hide number input spin arrows for a cleaner look */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type=number] { -moz-appearance: textfield; }
   </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen pb-20 font-sans">
@@ -52,11 +56,19 @@
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 flex-wrap">
           <span class="text-xs text-slate-400 font-medium mr-0.5">Radius:</span>
           <button onclick="setRadius(10)" data-radius="10" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">10 mi</button>
           <button onclick="setRadius(25)" data-radius="25" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white">25 mi</button>
           <button onclick="setRadius(50)" data-radius="50" class="radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300">50 mi</button>
+          <div id="customRadiusWrap" class="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 focus-within:border-blue-400 transition">
+            <input id="customRadiusInput" type="number" inputmode="numeric" min="1" max="250"
+              placeholder="Custom"
+              onkeydown="if(event.key==='Enter') applyCustomRadius()"
+              onchange="applyCustomRadius()"
+              class="w-12 bg-transparent text-xs font-bold text-white placeholder-slate-400 focus:outline-none text-center" />
+            <span class="text-[11px] text-slate-400 font-medium pr-0.5">mi</span>
+          </div>
         </div>
 
         <input id="flavorSearch" type="search" autocomplete="off" oninput="renderLocations()"
@@ -116,6 +128,7 @@
 
   <script>
     const PROXY_URL = "https://culvers-proxy.jamcphetridge.workers.dev";
+    const PRESET_RADII = [10, 25, 50];
 
     const MASTER_FLAVORS = [
       "Andes Mint Avalanche",
@@ -216,12 +229,23 @@
       document.getElementById("favCount").textContent = appState.favorites.length;
       document.getElementById("drawerFavCount").textContent = appState.favorites.length;
 
+      const isPreset = PRESET_RADII.includes(appState.radius);
       document.querySelectorAll(".radius-btn").forEach(btn => {
         const r = parseInt(btn.dataset.radius, 10);
         btn.className = r === appState.radius
           ? "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-[#005696] text-white"
           : "radius-btn px-2.5 py-1 rounded-lg text-xs font-bold bg-slate-800 text-slate-300";
       });
+
+      const customWrap = document.getElementById("customRadiusWrap");
+      const customInput = document.getElementById("customRadiusInput");
+      if (!isPreset) {
+        customInput.value = appState.radius;
+        customWrap.className = "inline-flex items-center rounded-lg border border-blue-400 bg-[#005696] px-2 py-0.5 transition";
+      } else {
+        customInput.value = "";
+        customWrap.className = "inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-2 py-0.5 focus-within:border-blue-400 transition";
+      }
 
       const favBtn = document.getElementById("favFilterBtn");
       const favStar = document.getElementById("favFilterStar");
@@ -326,6 +350,18 @@
       appState.radius = miles;
       saveState();
       fetchLocations();
+    }
+
+    function applyCustomRadius() {
+      const input = document.getElementById("customRadiusInput");
+      const val = parseInt(input.value, 10);
+      if (!Number.isFinite(val) || val < 1 || val > 250) {
+        input.value = PRESET_RADII.includes(appState.radius) ? "" : appState.radius;
+        return;
+      }
+      if (val !== appState.radius) {
+        setRadius(val);
+      }
     }
 
     async function searchByZip() {
