@@ -16,6 +16,8 @@
       --muted: #5a6577;
       --border: #dfe4ec;
       --gold: #d99b26;
+      --gold-bg: #fff8e6;
+      --gold-border: #f0cf7b;
       --ok-bg: #e8f7ee;
       --ok-text: #146c38;
       --warn-bg: #fff4e5;
@@ -88,6 +90,30 @@
       margin: 14px auto 40px;
       padding: 0 14px;
     }
+    .fav-banner {
+      background: var(--gold-bg);
+      border: 1px solid var(--gold-border);
+      border-left: 5px solid var(--gold);
+      border-radius: 12px;
+      padding: 12px 14px;
+      margin-bottom: 12px;
+      color: #5c3d00;
+      box-shadow: 0 1px 4px rgba(217, 155, 38, 0.14);
+    }
+    .fav-banner-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      margin-bottom: 4px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .fav-banner-list {
+      margin: 4px 0 0;
+      padding-left: 18px;
+      font-size: 0.84rem;
+      line-height: 1.4;
+    }
     .controls {
       background: var(--card);
       border: 1px solid var(--border);
@@ -134,7 +160,7 @@
       border: 1px solid var(--border);
       background: #fff;
       cursor: pointer;
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       font-weight: 600;
       white-space: nowrap;
     }
@@ -143,6 +169,49 @@
       color: #fff;
       border-color: var(--gold);
     }
+    .drawer {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .drawer-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .drawer-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--blue);
+    }
+    .drawer-search {
+      width: 100%;
+      margin-bottom: 10px;
+      background: #f9fafc;
+    }
+    .all-flavors-list {
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid #eef1f6;
+      border-radius: 8px;
+    }
+    .flavor-option {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 10px;
+      border-bottom: 1px solid #eef1f6;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+    .flavor-option:last-child { border-bottom: none; }
+    .flavor-option:hover { background: #f8fafd; }
+    .flavor-option.is-fav { background: var(--gold-bg); font-weight: 600; }
     .summary {
       font-size: 0.85rem;
       color: var(--muted);
@@ -155,6 +224,10 @@
       padding: 14px;
       margin-bottom: 12px;
       box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .card.is-favorite-card {
+      border: 2px solid var(--gold);
+      background: #fffdf7;
     }
     .card-main {
       display: flex;
@@ -249,17 +322,19 @@
       border-color: var(--blue);
     }
     .star-btn {
-      background: none;
+      background: #fff;
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 4px 9px;
+      padding: 5px 10px;
       cursor: pointer;
-      font-size: 1rem;
+      font-size: 1.05rem;
       flex-shrink: 0;
+      color: #666;
     }
     .star-btn.starred {
-      background: #fff8e6;
+      background: var(--gold-bg);
       border-color: var(--gold);
+      color: #b87a00;
     }
   </style>
 </head>
@@ -275,6 +350,8 @@
   </header>
 
   <main>
+    <div id="favBanner" class="fav-banner" style="display:none;"></div>
+
     <div class="controls">
       <input id="zipInput" type="text" inputmode="numeric" maxlength="5" placeholder="Enter ZIP (e.g. 54956)" />
       <select id="radiusSelect">
@@ -290,7 +367,16 @@
     <div class="filter-row">
       <input id="flavorFilter" type="text" placeholder="Filter by flavor name (e.g. Pecan, Reese's)…" />
       <button id="favOnlyBtn" class="chip">★ Favorites Only</button>
-      <button id="openOnlyBtn" class="chip">🟢 Open Now</button>
+      <button id="browseFavsBtn" class="chip">▾ Manage Favorites (<span id="favCount">0</span>)</button>
+    </div>
+
+    <div id="favDrawer" class="drawer" style="display:none;">
+      <div class="drawer-header">
+        <span class="drawer-title">★ Pre-Select & Browse All Flavors</span>
+        <button id="closeDrawerBtn" class="btn-secondary" style="padding:4px 9px;font-size:0.8rem;">Done</button>
+      </div>
+      <input id="drawerSearch" class="drawer-search" type="text" placeholder="Search all flavors across the US to star…" />
+      <div id="allFlavorsList" class="all-flavors-list"></div>
     </div>
 
     <div id="summary" class="summary">Loading locations…</div>
@@ -302,6 +388,7 @@
 
     const STATE = {
       locations: [],
+      allFlavors: [],
       updatedAt: null,
       lat: DEFAULT_LOC.lat,
       lon: DEFAULT_LOC.lon,
@@ -310,13 +397,12 @@
       label: DEFAULT_LOC.label,
       favorites: new Set(JSON.parse(localStorage.getItem("culvers_favs") || "[]")),
       favOnly: false,
-      openOnly: false
+      drawerOpen: false
     };
 
     const zipInput = document.getElementById("zipInput");
     const gpsBtn = document.getElementById("gpsBtn");
 
-    // Restore saved location only if it has a valid ZIP or explicit GPS mode
     const savedLoc = JSON.parse(localStorage.getItem("culvers_loc") || "null");
     if (savedLoc && Number.isFinite(savedLoc.lat) && Number.isFinite(savedLoc.lon)) {
       if (savedLoc.mode === "gps") {
@@ -336,6 +422,15 @@
 
     zipInput.value = STATE.zip;
     gpsBtn.classList.toggle("active-gps", STATE.mode === "gps");
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
 
     function extractLonLat(geom) {
       if (!geom || !geom.coordinates) return [NaN, NaN];
@@ -470,6 +565,15 @@
         const json = await res.json();
         const rawList = json.geofences || json.locations || [];
         STATE.locations = rawList.map(normalizeGeofence);
+
+        const uniqueSet = new Set(
+          STATE.locations
+            .map(l => l.flavor)
+            .filter(f => f && f !== "Unavailable")
+        );
+        for (const fav of STATE.favorites) uniqueSet.add(fav);
+        STATE.allFlavors = [...uniqueSet].sort((a, b) => a.localeCompare(b));
+
         STATE.updatedAt = json.updatedAt || null;
         updateSyncBanner(STATE.updatedAt);
         render();
@@ -483,7 +587,6 @@
       const clean = zip.replace(/\D/g, "").slice(0, 5);
       zipInput.value = clean;
 
-      // User cleared the box: exit GPS mode and reset to default ZIP search mode
       if (clean.length === 0) {
         STATE.mode = "zip";
         STATE.zip = "";
@@ -531,26 +634,74 @@
     }
 
     function toggleFavorite(flavor) {
+      if (!flavor || flavor === "Unavailable") return;
       if (STATE.favorites.has(flavor)) STATE.favorites.delete(flavor);
       else STATE.favorites.add(flavor);
       localStorage.setItem("culvers_favs", JSON.stringify([...STATE.favorites]));
       render();
     }
 
+    function renderDrawer() {
+      document.getElementById("favCount").textContent = STATE.favorites.size;
+      const drawer = document.getElementById("favDrawer");
+      drawer.style.display = STATE.drawerOpen ? "block" : "none";
+      if (!STATE.drawerOpen) return;
+
+      const q = document.getElementById("drawerSearch").value.trim().toLowerCase();
+      const matches = STATE.allFlavors
+        .filter(f => !q || f.toLowerCase().includes(q))
+        .sort((a, b) => {
+          const aFav = STATE.favorites.has(a) ? 0 : 1;
+          const bFav = STATE.favorites.has(b) ? 0 : 1;
+          return aFav - bFav || a.localeCompare(b);
+        });
+
+      const listEl = document.getElementById("allFlavorsList");
+      listEl.innerHTML = matches.map(flavor => {
+        const isFav = STATE.favorites.has(flavor);
+        return `
+          <div class="flavor-option ${isFav ? "is-fav" : ""}" data-flavor="${escapeHtml(flavor)}">
+            <span>${escapeHtml(flavor)}</span>
+            <span>${isFav ? "★ Saved" : "☆ Add"}</span>
+          </div>
+        `;
+      }).join("");
+    }
+
+    function renderFavBanner(nearbyLocations) {
+      const banner = document.getElementById("favBanner");
+      const hits = nearbyLocations.filter(loc => STATE.favorites.has(loc.flavor));
+      if (hits.length === 0) {
+        banner.style.display = "none";
+        return;
+      }
+      banner.style.display = "block";
+      banner.innerHTML = `
+        <div class="fav-banner-title">★ Favorite Flavor Alert (${hits.length} nearby!)</div>
+        <ul class="fav-banner-list">
+          ${hits.map(h => `<li><strong>${escapeHtml(h.flavor)}</strong> is today at <strong>${escapeHtml(h.name)}</strong> (${h.distance.toFixed(1)} mi)</li>`).join("")}
+        </ul>
+      `;
+    }
+
     function render() {
       const radius = parseFloat(document.getElementById("radiusSelect").value);
       const query = document.getElementById("flavorFilter").value.trim().toLowerCase();
 
-      const filtered = STATE.locations
+      const withinRadius = STATE.locations
         .map(loc => ({
           ...loc,
           distance: haversineMiles(STATE.lat, STATE.lon, loc.lat, loc.lon)
         }))
         .filter(loc => loc.distance <= radius)
-        .filter(loc => !query || loc.flavor.toLowerCase().includes(query))
-        .filter(loc => !STATE.favOnly || STATE.favorites.has(loc.flavor))
-        .filter(loc => !STATE.openOnly || loc.isOpen)
         .sort((a, b) => a.distance - b.distance);
+
+      renderFavBanner(withinRadius);
+      renderDrawer();
+
+      const filtered = withinRadius
+        .filter(loc => !query || loc.flavor.toLowerCase().includes(query))
+        .filter(loc => !STATE.favOnly || STATE.favorites.has(loc.flavor));
 
       const rangeText = radius === 9999 ? "all US" : `${radius} mi of ${STATE.label}`;
       document.getElementById("summary").textContent =
@@ -566,16 +717,16 @@
         const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
 
         return `
-          <div class="card">
+          <div class="card ${starred ? "is-favorite-card" : ""}">
             <div class="card-main">
-              ${loc.imageUrl ? `<img class="flavor-img" src="${loc.imageUrl}" alt="${loc.flavor}" loading="lazy" onerror="this.style.display='none'" />` : ""}
+              ${loc.imageUrl ? `<img class="flavor-img" src="${escapeHtml(loc.imageUrl)}" alt="${escapeHtml(loc.flavor)}" loading="lazy" onerror="this.style.display='none'" />` : ""}
               <div class="card-body">
                 <div class="card-top">
                   <div>
-                    <div class="flavor">${loc.flavor}</div>
-                    ${loc.description ? `<p class="desc">${loc.description}</p>` : ""}
+                    <div class="flavor">${escapeHtml(loc.flavor)}</div>
+                    ${loc.description ? `<p class="desc">${escapeHtml(loc.description)}</p>` : ""}
                   </div>
-                  <button class="star-btn ${starred ? "starred" : ""}" onclick="toggleFavorite(${JSON.stringify(loc.flavor)})" title="Save favorite flavor">
+                  <button type="button" class="star-btn ${starred ? "starred" : ""}" data-flavor="${escapeHtml(loc.flavor)}" title="Save favorite flavor">
                     ${starred ? "★" : "☆"}
                   </button>
                 </div>
@@ -583,9 +734,9 @@
             </div>
             <div class="store-info">
               <div>
-                <div><strong>${loc.name}</strong> • ${loc.distance.toFixed(1)} mi</div>
-                ${loc.fullAddress ? `<div class="address">${loc.fullAddress}</div>` : ""}
-                ${loc.hoursText ? `<span class="hours-badge ${loc.isOpen ? "" : "closed"}">${loc.hoursText}</span>` : ""}
+                <div><strong>${escapeHtml(loc.name)}</strong> • ${loc.distance.toFixed(1)} mi</div>
+                ${loc.fullAddress ? `<div class="address">${escapeHtml(loc.fullAddress)}</div>` : ""}
+                ${loc.hoursText ? `<span class="hours-badge ${loc.isOpen ? "" : "closed"}">${escapeHtml(loc.hoursText)}</span>` : ""}
               </div>
             </div>
             <div class="actions">
@@ -597,19 +748,38 @@
       }).join("");
     }
 
+    document.getElementById("results").addEventListener("click", e => {
+      const btn = e.target.closest(".star-btn");
+      if (btn) toggleFavorite(btn.dataset.flavor);
+    });
+
+    document.getElementById("allFlavorsList").addEventListener("click", e => {
+      const row = e.target.closest(".flavor-option");
+      if (row) toggleFavorite(row.dataset.flavor);
+    });
+
     zipInput.addEventListener("input", e => lookupZip(e.target.value));
     document.getElementById("radiusSelect").addEventListener("change", render);
     document.getElementById("flavorFilter").addEventListener("input", render);
+    document.getElementById("drawerSearch").addEventListener("input", renderDrawer);
     document.getElementById("reloadBtn").addEventListener("click", loadData);
+
     document.getElementById("favOnlyBtn").addEventListener("click", e => {
       STATE.favOnly = !STATE.favOnly;
       e.target.classList.toggle("active", STATE.favOnly);
       render();
     });
-    document.getElementById("openOnlyBtn").addEventListener("click", e => {
-      STATE.openOnly = !STATE.openOnly;
-      e.target.classList.toggle("active", STATE.openOnly);
-      render();
+
+    document.getElementById("browseFavsBtn").addEventListener("click", e => {
+      STATE.drawerOpen = !STATE.drawerOpen;
+      e.target.classList.toggle("active", STATE.drawerOpen);
+      renderDrawer();
+    });
+
+    document.getElementById("closeDrawerBtn").addEventListener("click", () => {
+      STATE.drawerOpen = false;
+      document.getElementById("browseFavsBtn").classList.remove("active");
+      renderDrawer();
     });
 
     gpsBtn.addEventListener("click", () => {
