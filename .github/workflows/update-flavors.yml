@@ -12,103 +12,64 @@ jobs:
   fetch-culvers:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Fetch US Culver's locations and flavors
+      - name: Fetch All US Culver's Locations & Flavors
         run: |
-          node -e '
-          const fs = require("fs");
+          python3 -c '
+          import urllib.request, json, datetime, time
 
-          const hubs = [
-            { name: "Appleton/Fox Valley", lat: 44.2619, lon: -88.4154, radius: 250000 },
-            { name: "Milwaukee/Chicago",   lat: 42.5000, lon: -87.9000, radius: 250000 },
-            { name: "Madison/Dubuque",     lat: 43.0731, lon: -89.4012, radius: 250000 },
-            { name: "Minneapolis/St Paul", lat: 44.9778, lon: -93.2650, radius: 350000 },
-            { name: "Des Moines/Omaha",    lat: 41.5868, lon: -93.6250, radius: 400000 },
-            { name: "Kansas City/St Louis",lat: 39.0997, lon: -94.5786, radius: 450000 },
-            { name: "Indianapolis/Detroit",lat: 40.5000, lon: -85.5000, radius: 400000 },
-            { name: "Columbus/Nashville",  lat: 38.5000, lon: -84.5000, radius: 450000 },
-            { name: "Denver/Salt Lake",    lat: 39.7392, lon: -104.9903, radius: 600000 },
-            { name: "Dallas/Houston",      lat: 31.5000, lon: -96.5000, radius: 550000 },
-            { name: "Phoenix/Orlando",     lat: 31.0000, lon: -96.0000, radius: 1500000 }
-          ];
+          hubs = [
+              (44.19, -88.46),  # WI / Upper MI / N. IL
+              (41.88, -87.63),  # IL / IN / S. MI / OH
+              (44.98, -93.27),  # MN / IA / Dakotas
+              (39.10, -94.58),  # MO / KS / NE
+              (36.16, -86.78),  # TN / KY / N. AL / N. GA
+              (35.23, -80.84),  # NC / SC / E. GA
+              (28.54, -81.38),  # FL / S. GA / S. AL
+              (32.78, -96.80),  # TX / AR
+              (39.74, -104.99), # CO / WY
+              (40.76, -111.89), # UT / ID
+              (33.45, -112.07), # AZ (Phoenix / Lake Havasu / Tucson)
+          ]
 
-          const sleep = ms => new Promise(r => setTimeout(r, ms));
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json",
+          }
 
-          (async () => {
-            const byId = new Map();
+          by_id = {}
+          for lat, lon in hubs:
+              url = f"https://www.culvers.com/api/locator/getLocations?lat={lat}&long={lon}&radius=560000&limit=300&layer="
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      payload = json.loads(resp.read().decode("utf-8"))
+                      for g in payload.get("data", {}).get("geofences", []):
+                          meta = g.get("metadata", {})
+                          key = meta.get("restaurantNumber") or meta.get("slug") or g.get("description")
+                          if key:
+                              by_id[key] = g
+              except Exception as e:
+                  print(f"Hub ({lat}, {lon}) warning: {e}")
+              time.sleep(0.5)
 
-            for (const hub of hubs) {
-              const url = `https://www.culvers.com/api/locator/getLocations?lat=${hub.lat}&long=${hub.lon}&radius=${hub.radius}&limit=500&layer=`;
-              try {
-                const res = await fetch(url, {
-                  headers: {
-                    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                    "Accept": "application/json",
-                    "Referer": "https://www.culvers.com/flavor-of-the-day"
-                  }
-                });
-                if (!res.ok) {
-                  console.log(`Hub ${hub.name} HTTP ${res.status}`);
-                  continue;
-                }
-                const json = await res.json();
-                const geofences = json?.data?.geofences || [];
-                for (const g of geofences) {
-                  const meta = g.metadata || {};
-                  const id = g.externalId || g._id || meta.restaurantNumber || g.description;
-                  const coords = g.geometry?.coordinates || [];
-                  byId.set(String(id), {
-                    id: String(id),
-                    name: g.description || "Culver'\''s",
-                    street: meta.street || "",
-                    city: meta.city || "",
-                    state: meta.state || "",
-                    zip: meta.postalCode || "",
-                    slug: meta.slug || "",
-                    lat: Number(coords[1]),
-                    lon: Number(coords[0]),
-                    flavor: g.flavorOfDayName || "Unavailable",
-                    description: g.flavorOfDayDescription || ""
-                  });
-                }
-              } catch (err) {
-                console.log(`Hub ${hub.name} error:`, err.message);
-              }
-              await sleep(500);
-            }
+          geofences = list(by_id.values())
+          assert len(geofences) > 500, f"Expected 900+ stores, got {len(geofences)}"
 
-            const locations = Array.from(byId.values()).filter(l => Number.isFinite(l.lat) && Number.isFinite(l.lon));
-            console.log(`Total unique locations fetched: ${locations.length}`);
-
-            if (locations.length === 0) {
-              throw new Error("Fetched 0 locations; aborting so existing data.json is preserved.");
-            }
-
-            const payload = {
-              updatedAt: new Date().toISOString(),
-              count: locations.length,
-              locations
-            };
-
-            fs.writeFileSync("data.json", JSON.stringify(payload, null, 2));
-          })();
+          out = {
+              "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+              "geofences": geofences
+          }
+          with open("data.json", "w") as f:
+              json.dump(out, f, separators=(",", ":"))
+          print(f"Saved {len(geofences)} unique US Culver'\''s locations")
           '
 
-      - name: Commit and push updated data.json
+      - name: Commit updated data.json
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
           git add data.json
-          if ! git diff --staged --quiet; then
-            git commit -m "Update daily US flavors"
-            git push
-          else
-            echo "No flavor changes detected."
-          fi
+          git diff --staged --quiet || git commit -m "Update daily US flavors"
+          git push
