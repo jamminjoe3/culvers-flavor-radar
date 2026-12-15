@@ -117,6 +117,10 @@
       align-items: center;
       gap: 4px;
     }
+    .btn-secondary.active-gps {
+      background: var(--blue);
+      color: #fff;
+    }
     .filter-row {
       display: flex;
       gap: 8px;
@@ -272,7 +276,7 @@
 
   <main>
     <div class="controls">
-      <input id="zipInput" type="text" inputmode="numeric" placeholder="ZIP (e.g. 54956)" value="54956" />
+      <input id="zipInput" type="text" inputmode="numeric" maxlength="5" placeholder="Enter ZIP (e.g. 54956)" />
       <select id="radiusSelect">
         <option value="15">15 mi</option>
         <option value="25" selected>25 mi</option>
@@ -294,22 +298,44 @@
   </main>
 
   <script>
+    const DEFAULT_LOC = { lat: 44.1858, lon: -88.4626, zip: "54956", mode: "zip", label: "ZIP 54956" };
+
     const STATE = {
       locations: [],
       updatedAt: null,
-      lat: 44.1858,
-      lon: -88.4626,
+      lat: DEFAULT_LOC.lat,
+      lon: DEFAULT_LOC.lon,
+      zip: DEFAULT_LOC.zip,
+      mode: DEFAULT_LOC.mode,
+      label: DEFAULT_LOC.label,
       favorites: new Set(JSON.parse(localStorage.getItem("culvers_favs") || "[]")),
       favOnly: false,
       openOnly: false
     };
 
+    const zipInput = document.getElementById("zipInput");
+    const gpsBtn = document.getElementById("gpsBtn");
+
+    // Restore saved location only if it has a valid ZIP or explicit GPS mode
     const savedLoc = JSON.parse(localStorage.getItem("culvers_loc") || "null");
-    if (savedLoc) {
-      STATE.lat = savedLoc.lat;
-      STATE.lon = savedLoc.lon;
-      if (savedLoc.zip) document.getElementById("zipInput").value = savedLoc.zip;
+    if (savedLoc && Number.isFinite(savedLoc.lat) && Number.isFinite(savedLoc.lon)) {
+      if (savedLoc.mode === "gps") {
+        STATE.lat = savedLoc.lat;
+        STATE.lon = savedLoc.lon;
+        STATE.zip = savedLoc.zip || "";
+        STATE.mode = "gps";
+        STATE.label = savedLoc.zip ? `GPS (${savedLoc.zip})` : "Current GPS location";
+      } else if (savedLoc.zip && /^\d{5}$/.test(savedLoc.zip)) {
+        STATE.lat = savedLoc.lat;
+        STATE.lon = savedLoc.lon;
+        STATE.zip = savedLoc.zip;
+        STATE.mode = "zip";
+        STATE.label = `ZIP ${savedLoc.zip}`;
+      }
     }
+
+    zipInput.value = STATE.zip;
+    gpsBtn.classList.toggle("active-gps", STATE.mode === "gps");
 
     function extractLonLat(geom) {
       if (!geom || !geom.coordinates) return [NaN, NaN];
@@ -355,7 +381,7 @@
         const oMins = toMins(openStr);
         let cMins = toMins(closeStr);
         if (oMins !== null && cMins !== null) {
-          if (cMins <= oMins) cMins += 24 * 60; // past midnight (e.g. 12:00 AM)
+          if (cMins <= oMins) cMins += 24 * 60;
           const adjCur = curMins < oMins ? curMins + 24 * 60 : curMins;
           const isOpen = adjCur >= oMins && adjCur < cMins;
           return { text: `${isOpen ? "Open" : "Closed"} • ${openStr} – ${closeStr}`, isOpen };
@@ -454,18 +480,54 @@
     }
 
     async function lookupZip(zip) {
-      const clean = zip.trim();
-      if (!/^\d{5}$/.test(clean)) return;
+      const clean = zip.replace(/\D/g, "").slice(0, 5);
+      zipInput.value = clean;
+
+      // User cleared the box: exit GPS mode and reset to default ZIP search mode
+      if (clean.length === 0) {
+        STATE.mode = "zip";
+        STATE.zip = "";
+        gpsBtn.classList.remove("active-gps");
+        localStorage.removeItem("culvers_loc");
+        return;
+      }
+
+      if (clean.length < 5) return;
+
+      document.getElementById("summary").textContent = `Looking up ZIP ${clean}…`;
       try {
         const res = await fetch(`https://api.zippopotam.us/us/${clean}`);
-        if (!res.ok) return;
+        if (!res.ok) {
+          document.getElementById("summary").textContent = `ZIP ${clean} not found`;
+          return;
+        }
         const data = await res.json();
         const place = data.places[0];
         STATE.lat = parseFloat(place.latitude);
         STATE.lon = parseFloat(place.longitude);
-        localStorage.setItem("culvers_loc", JSON.stringify({ lat: STATE.lat, lon: STATE.lon, zip: clean }));
+        STATE.zip = clean;
+        STATE.mode = "zip";
+        STATE.label = `ZIP ${clean} (${place["place name"]}, ${place["state abbreviation"]})`;
+        gpsBtn.classList.remove("active-gps");
+        localStorage.setItem("culvers_loc", JSON.stringify({
+          lat: STATE.lat,
+          lon: STATE.lon,
+          zip: clean,
+          mode: "zip"
+        }));
         render();
       } catch (_) {}
+    }
+
+    async function reverseLookupZip(lat, lon) {
+      try {
+        const res = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`);
+        if (!res.ok) return "";
+        const data = await res.json();
+        return (data.postcode || "").replace(/\D/g, "").slice(0, 5);
+      } catch (_) {
+        return "";
+      }
     }
 
     function toggleFavorite(flavor) {
@@ -490,8 +552,9 @@
         .filter(loc => !STATE.openOnly || loc.isOpen)
         .sort((a, b) => a.distance - b.distance);
 
+      const rangeText = radius === 9999 ? "all US" : `${radius} mi of ${STATE.label}`;
       document.getElementById("summary").textContent =
-        `Showing ${filtered.length} location${filtered.length === 1 ? "" : "s"} within ${radius === 9999 ? "all US" : radius + " miles"}`;
+        `Showing ${filtered.length} location${filtered.length === 1 ? "" : "s"} within ${rangeText}`;
 
       const container = document.getElementById("results");
       container.innerHTML = filtered.map(loc => {
@@ -534,7 +597,7 @@
       }).join("");
     }
 
-    document.getElementById("zipInput").addEventListener("change", e => lookupZip(e.target.value));
+    zipInput.addEventListener("input", e => lookupZip(e.target.value));
     document.getElementById("radiusSelect").addEventListener("change", render);
     document.getElementById("flavorFilter").addEventListener("input", render);
     document.getElementById("reloadBtn").addEventListener("click", loadData);
@@ -548,13 +611,27 @@
       e.target.classList.toggle("active", STATE.openOnly);
       render();
     });
-    document.getElementById("gpsBtn").addEventListener("click", () => {
+
+    gpsBtn.addEventListener("click", () => {
       if (!navigator.geolocation) return;
-      navigator.geolocation.getCurrentPosition(pos => {
+      document.getElementById("summary").textContent = "Getting current GPS location…";
+      navigator.geolocation.getCurrentPosition(async pos => {
         STATE.lat = pos.coords.latitude;
         STATE.lon = pos.coords.longitude;
-        document.getElementById("zipInput").value = "";
-        localStorage.setItem("culvers_loc", JSON.stringify({ lat: STATE.lat, lon: STATE.lon, zip: "" }));
+        STATE.mode = "gps";
+        gpsBtn.classList.add("active-gps");
+
+        const detectedZip = await reverseLookupZip(STATE.lat, STATE.lon);
+        STATE.zip = detectedZip;
+        zipInput.value = detectedZip;
+        STATE.label = detectedZip ? `GPS (${detectedZip})` : "Current GPS location";
+
+        localStorage.setItem("culvers_loc", JSON.stringify({
+          lat: STATE.lat,
+          lon: STATE.lon,
+          zip: detectedZip,
+          mode: "gps"
+        }));
         render();
       });
     });
