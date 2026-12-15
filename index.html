@@ -20,6 +20,8 @@
       --ok-text: #146c38;
       --warn-bg: #fff4e5;
       --warn-text: #8a4b00;
+      --closed-bg: #fdecea;
+      --closed-text: #a61b1b;
     }
     * { box-sizing: border-box; }
     body {
@@ -95,7 +97,7 @@
       grid-template-columns: minmax(0, 1fr) auto auto;
       gap: 8px;
       align-items: center;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
     }
     input, select, button {
       font: inherit;
@@ -118,7 +120,7 @@
     .filter-row {
       display: flex;
       gap: 8px;
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       flex-wrap: wrap;
     }
     .filter-row input { flex: 1; min-width: 180px; background: #fff; }
@@ -145,39 +147,102 @@
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 14px;
-      margin-bottom: 10px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+      margin-bottom: 12px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.05);
+    }
+    .card-main {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+    }
+    .flavor-img {
+      width: 76px;
+      height: 76px;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #f0f3f8;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .card-body {
+      flex: 1;
+      min-width: 0;
     }
     .card-top {
       display: flex;
       justify-content: space-between;
       align-items: flex-start;
-      gap: 10px;
+      gap: 8px;
     }
     .flavor {
       font-size: 1.08rem;
       font-weight: 700;
       color: var(--blue);
       margin: 0 0 4px;
+      line-height: 1.25;
     }
     .desc {
-      font-size: 0.85rem;
+      font-size: 0.84rem;
       color: var(--muted);
       margin: 0 0 8px;
       line-height: 1.35;
     }
-    .meta {
-      font-size: 0.82rem;
+    .store-info {
+      font-size: 0.84rem;
       color: var(--text);
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: 8px;
+      margin-top: 8px;
       padding-top: 8px;
       border-top: 1px solid #eef1f6;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .address {
+      font-size: 0.79rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    .hours-badge {
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      margin-top: 4px;
+      background: var(--ok-bg);
+      color: var(--ok-text);
+    }
+    .hours-badge.closed {
+      background: var(--closed-bg);
+      color: var(--closed-text);
+    }
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+    .action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      font-size: 0.81rem;
+      font-weight: 600;
+      text-decoration: none;
+      border: 1px solid var(--border);
+      background: #f5f8fc;
+      color: var(--blue);
+    }
+    .action-btn.primary {
+      background: var(--blue);
+      color: #fff;
+      border-color: var(--blue);
     }
     .star-btn {
       background: none;
@@ -186,15 +251,11 @@
       padding: 4px 9px;
       cursor: pointer;
       font-size: 1rem;
+      flex-shrink: 0;
     }
     .star-btn.starred {
       background: #fff8e6;
       border-color: var(--gold);
-    }
-    a.cal-link {
-      color: var(--blue-light);
-      text-decoration: none;
-      font-weight: 600;
     }
   </style>
 </head>
@@ -225,6 +286,7 @@
     <div class="filter-row">
       <input id="flavorFilter" type="text" placeholder="Filter by flavor name (e.g. Pecan, Reese's)…" />
       <button id="favOnlyBtn" class="chip">★ Favorites Only</button>
+      <button id="openOnlyBtn" class="chip">🟢 Open Now</button>
     </div>
 
     <div id="summary" class="summary">Loading locations…</div>
@@ -238,7 +300,8 @@
       lat: 44.1858,
       lon: -88.4626,
       favorites: new Set(JSON.parse(localStorage.getItem("culvers_favs") || "[]")),
-      favOnly: false
+      favOnly: false,
+      openOnly: false
     };
 
     const savedLoc = JSON.parse(localStorage.getItem("culvers_loc") || "null");
@@ -251,9 +314,7 @@
     function extractLonLat(geom) {
       if (!geom || !geom.coordinates) return [NaN, NaN];
       const c = geom.coordinates;
-      // Point: [lon, lat]
       if (typeof c[0] === "number") return [c[0], c[1]];
-      // Polygon ring: [[[lon, lat], ...]] -> average opposite points or take first vertex
       const ring = Array.isArray(c[0]?.[0]) ? c[0] : c;
       if (!Array.isArray(ring) || ring.length === 0) return [NaN, NaN];
       let sumLon = 0, sumLat = 0, count = 0;
@@ -267,18 +328,76 @@
       return count > 0 ? [sumLon / count, sumLat / count] : [NaN, NaN];
     }
 
+    function parseTodayHours(meta) {
+      if (meta.isTemporarilyClosed) return { text: "Temporarily Closed", isOpen: false };
+      const raw = meta.driveThruHours || meta.dineInHours;
+      if (!raw) return { text: "", isOpen: true };
+      try {
+        const hrs = typeof raw === "string" ? JSON.parse(raw) : raw;
+        const days = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
+        const code = days[new Date().getDay()];
+        const openStr = hrs[`${code}O`];
+        const closeStr = hrs[`${code}C`];
+        if (!openStr || !closeStr) return { text: "", isOpen: true };
+
+        const toMins = t => {
+          const m = t.match(/(\d+):(\d+)\s*(AM|PM)/i);
+          if (!m) return null;
+          let h = parseInt(m[1], 10);
+          const min = parseInt(m[2], 10);
+          const ap = m[3].toUpperCase();
+          if (ap === "PM" && h !== 12) h += 12;
+          if (ap === "AM" && h === 12) h = 0;
+          return h * 60 + min;
+        };
+        const now = new Date();
+        const curMins = now.getHours() * 60 + now.getMinutes();
+        const oMins = toMins(openStr);
+        let cMins = toMins(closeStr);
+        if (oMins !== null && cMins !== null) {
+          if (cMins <= oMins) cMins += 24 * 60; // past midnight (e.g. 12:00 AM)
+          const adjCur = curMins < oMins ? curMins + 24 * 60 : curMins;
+          const isOpen = adjCur >= oMins && adjCur < cMins;
+          return { text: `${isOpen ? "Open" : "Closed"} • ${openStr} – ${closeStr}`, isOpen };
+        }
+        return { text: `${openStr} – ${closeStr}`, isOpen: true };
+      } catch (_) {
+        return { text: "", isOpen: true };
+      }
+    }
+
+    function buildFlavorImageUrl(slug) {
+      if (!slug) return "";
+      if (slug.startsWith("http")) return slug;
+      return `https://cdn.culvers.com/menu-item-detail/${slug}`;
+    }
+
     function normalizeGeofence(g) {
       const meta = g.metadata || {};
       const [lon, lat] = extractLonLat(g.geometry);
+      const street = meta.street || g.street || "";
+      const city = meta.city || g.city || "";
+      const state = meta.state || g.state || "";
+      const zip = meta.postalCode || g.zip || "";
+      const fullAddress = [street, [city, state, zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+      const imgSlug = g.flavorOfDaySlug || meta.flavorOfDaySlug || "";
+      const hoursInfo = parseTodayHours(meta);
+
       return {
         name: g.description || meta.name || "Culver's",
-        city: meta.city || g.city || "",
-        state: meta.state || g.state || "",
+        street,
+        city,
+        state,
+        zip,
+        fullAddress,
         slug: meta.slug || g.slug || "",
         lat: parseFloat(g.lat ?? meta.lat ?? lat),
         lon: parseFloat(g.lon ?? g.lng ?? meta.lon ?? meta.lng ?? lon),
         flavor: g.flavorOfDayName || meta.flavorOfDayName || g.flavor || "Unavailable",
-        description: g.flavorOfDayDescription || meta.flavorOfDayDescription || g.flavorDescription || ""
+        description: g.flavorOfDayDescription || meta.flavorOfDayDescription || g.flavorDescription || "",
+        imageUrl: buildFlavorImageUrl(imgSlug),
+        hoursText: hoursInfo.text,
+        isOpen: hoursInfo.isOpen
       };
     }
 
@@ -368,6 +487,7 @@
         .filter(loc => loc.distance <= radius)
         .filter(loc => !query || loc.flavor.toLowerCase().includes(query))
         .filter(loc => !STATE.favOnly || STATE.favorites.has(loc.flavor))
+        .filter(loc => !STATE.openOnly || loc.isOpen)
         .sort((a, b) => a.distance - b.distance);
 
       document.getElementById("summary").textContent =
@@ -379,21 +499,35 @@
         const slugUrl = loc.slug
           ? `https://www.culvers.com/restaurants/${loc.slug}#calendar`
           : "https://www.culvers.com/flavor-of-the-day";
-        const cityState = [loc.city, loc.state].filter(Boolean).join(", ");
+        const mapsQuery = encodeURIComponent(loc.fullAddress ? `Culver's, ${loc.fullAddress}` : `${loc.lat},${loc.lon}`);
+        const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${mapsQuery}`;
+
         return `
           <div class="card">
-            <div class="card-top">
-              <div>
-                <div class="flavor">${loc.flavor}</div>
-                ${loc.description ? `<p class="desc">${loc.description}</p>` : ""}
+            <div class="card-main">
+              ${loc.imageUrl ? `<img class="flavor-img" src="${loc.imageUrl}" alt="${loc.flavor}" loading="lazy" onerror="this.style.display='none'" />` : ""}
+              <div class="card-body">
+                <div class="card-top">
+                  <div>
+                    <div class="flavor">${loc.flavor}</div>
+                    ${loc.description ? `<p class="desc">${loc.description}</p>` : ""}
+                  </div>
+                  <button class="star-btn ${starred ? "starred" : ""}" onclick="toggleFavorite(${JSON.stringify(loc.flavor)})" title="Save favorite flavor">
+                    ${starred ? "★" : "☆"}
+                  </button>
+                </div>
               </div>
-              <button class="star-btn ${starred ? "starred" : ""}" onclick="toggleFavorite(${JSON.stringify(loc.flavor)})">
-                ${starred ? "★" : "☆"}
-              </button>
             </div>
-            <div class="meta">
-              <span><strong>${loc.name}</strong>${cityState ? " • " + cityState : ""} (${loc.distance.toFixed(1)} mi)</span>
-              <a class="cal-link" href="${slugUrl}" target="_blank" rel="noopener">5-Day Calendar ↗</a>
+            <div class="store-info">
+              <div>
+                <div><strong>${loc.name}</strong> • ${loc.distance.toFixed(1)} mi</div>
+                ${loc.fullAddress ? `<div class="address">${loc.fullAddress}</div>` : ""}
+                ${loc.hoursText ? `<span class="hours-badge ${loc.isOpen ? "" : "closed"}">${loc.hoursText}</span>` : ""}
+              </div>
+            </div>
+            <div class="actions">
+              <a class="action-btn primary" href="${mapsUrl}" target="_blank" rel="noopener">🧭 Directions</a>
+              <a class="action-btn" href="${slugUrl}" target="_blank" rel="noopener">📅 5-Day Calendar ↗</a>
             </div>
           </div>
         `;
@@ -407,6 +541,11 @@
     document.getElementById("favOnlyBtn").addEventListener("click", e => {
       STATE.favOnly = !STATE.favOnly;
       e.target.classList.toggle("active", STATE.favOnly);
+      render();
+    });
+    document.getElementById("openOnlyBtn").addEventListener("click", e => {
+      STATE.openOnly = !STATE.openOnly;
+      e.target.classList.toggle("active", STATE.openOnly);
       render();
     });
     document.getElementById("gpsBtn").addEventListener("click", () => {
