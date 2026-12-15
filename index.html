@@ -102,13 +102,6 @@
       border-radius: 8px;
       border: 1px solid var(--border);
     }
-    .btn-primary {
-      background: var(--blue);
-      color: #fff;
-      border: none;
-      font-weight: 600;
-      cursor: pointer;
-    }
     .btn-secondary {
       background: #eef2f7;
       color: var(--blue);
@@ -248,7 +241,23 @@
       if (savedLoc.zip) document.getElementById("zipInput").value = savedLoc.zip;
     }
 
+    function normalizeGeofence(g) {
+      const meta = g.metadata || {};
+      const coords = g.geometry?.coordinates || [];
+      return {
+        name: g.description || "Culver's",
+        city: meta.city || "",
+        state: meta.state || "",
+        slug: meta.slug || "",
+        lat: parseFloat(coords[1]),
+        lon: parseFloat(coords[0]),
+        flavor: g.flavorOfDayName || "Unavailable",
+        description: g.flavorOfDayDescription || ""
+      };
+    }
+
     function haversineMiles(lat1, lon1, lat2, lon2) {
+      if (!Number.isFinite(lat2) || !Number.isFinite(lon2)) return Infinity;
       const R = 3958.8;
       const toRad = d => d * Math.PI / 180;
       const dLat = toRad(lat2 - lat1);
@@ -288,7 +297,8 @@
       try {
         const res = await fetch(`./data.json?t=${Date.now()}`, { cache: "no-store" });
         const json = await res.json();
-        STATE.locations = Array.isArray(json) ? json : (json.locations || []);
+        const rawList = json.geofences || json.locations || [];
+        STATE.locations = rawList.map(normalizeGeofence);
         STATE.updatedAt = json.updatedAt || null;
         updateSyncBanner(STATE.updatedAt);
         render();
@@ -330,7 +340,7 @@
           distance: haversineMiles(STATE.lat, STATE.lon, loc.lat, loc.lon)
         }))
         .filter(loc => loc.distance <= radius)
-        .filter(loc => !query || (loc.flavor || "").toLowerCase().includes(query))
+        .filter(loc => !query || loc.flavor.toLowerCase().includes(query))
         .filter(loc => !STATE.favOnly || STATE.favorites.has(loc.flavor))
         .sort((a, b) => a.distance - b.distance);
 
@@ -343,11 +353,12 @@
         const slugUrl = loc.slug
           ? `https://www.culvers.com/restaurants/${loc.slug}#calendar`
           : "https://www.culvers.com/flavor-of-the-day";
+        const cityState = [loc.city, loc.state].filter(Boolean).join(", ");
         return `
           <div class="card">
             <div class="card-top">
               <div>
-                <div class="flavor">${loc.flavor || "Unavailable"}</div>
+                <div class="flavor">${loc.flavor}</div>
                 ${loc.description ? `<p class="desc">${loc.description}</p>` : ""}
               </div>
               <button class="star-btn ${starred ? "starred" : ""}" onclick="toggleFavorite(${JSON.stringify(loc.flavor)})">
@@ -355,7 +366,7 @@
               </button>
             </div>
             <div class="meta">
-              <span><strong>${loc.name}</strong> • ${loc.city}, ${loc.state} (${loc.distance.toFixed(1)} mi)</span>
+              <span><strong>${loc.name}</strong>${cityState ? " • " + cityState : ""} (${loc.distance.toFixed(1)} mi)</span>
               <a class="cal-link" href="${slugUrl}" target="_blank" rel="noopener">5-Day Calendar ↗</a>
             </div>
           </div>
