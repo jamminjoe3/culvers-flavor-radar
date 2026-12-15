@@ -90,17 +90,19 @@
       background: var(--card);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 12px;
+      padding: 10px;
       display: grid;
-      grid-template-columns: 1fr auto auto;
+      grid-template-columns: minmax(0, 1fr) auto auto;
       gap: 8px;
+      align-items: center;
       margin-bottom: 12px;
     }
     input, select, button {
       font: inherit;
-      padding: 9px 11px;
+      padding: 9px 10px;
       border-radius: 8px;
       border: 1px solid var(--border);
+      min-width: 0;
     }
     .btn-secondary {
       background: #eef2f7;
@@ -108,6 +110,10 @@
       border: none;
       font-weight: 600;
       cursor: pointer;
+      white-space: nowrap;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
     }
     .filter-row {
       display: flex;
@@ -124,6 +130,7 @@
       cursor: pointer;
       font-size: 0.85rem;
       font-weight: 600;
+      white-space: nowrap;
     }
     .chip.active {
       background: var(--gold);
@@ -204,7 +211,7 @@
 
   <main>
     <div class="controls">
-      <input id="zipInput" type="text" placeholder="ZIP code (e.g. 54956)" value="54956" />
+      <input id="zipInput" type="text" inputmode="numeric" placeholder="ZIP (e.g. 54956)" value="54956" />
       <select id="radiusSelect">
         <option value="15">15 mi</option>
         <option value="25" selected>25 mi</option>
@@ -241,18 +248,37 @@
       if (savedLoc.zip) document.getElementById("zipInput").value = savedLoc.zip;
     }
 
+    function extractLonLat(geom) {
+      if (!geom || !geom.coordinates) return [NaN, NaN];
+      const c = geom.coordinates;
+      // Point: [lon, lat]
+      if (typeof c[0] === "number") return [c[0], c[1]];
+      // Polygon ring: [[[lon, lat], ...]] -> average opposite points or take first vertex
+      const ring = Array.isArray(c[0]?.[0]) ? c[0] : c;
+      if (!Array.isArray(ring) || ring.length === 0) return [NaN, NaN];
+      let sumLon = 0, sumLat = 0, count = 0;
+      for (const pt of ring) {
+        if (Array.isArray(pt) && typeof pt[0] === "number" && typeof pt[1] === "number") {
+          sumLon += pt[0];
+          sumLat += pt[1];
+          count++;
+        }
+      }
+      return count > 0 ? [sumLon / count, sumLat / count] : [NaN, NaN];
+    }
+
     function normalizeGeofence(g) {
       const meta = g.metadata || {};
-      const coords = g.geometry?.coordinates || [];
+      const [lon, lat] = extractLonLat(g.geometry);
       return {
-        name: g.description || "Culver's",
-        city: meta.city || "",
-        state: meta.state || "",
-        slug: meta.slug || "",
-        lat: parseFloat(coords[1]),
-        lon: parseFloat(coords[0]),
-        flavor: g.flavorOfDayName || "Unavailable",
-        description: g.flavorOfDayDescription || ""
+        name: g.description || meta.name || "Culver's",
+        city: meta.city || g.city || "",
+        state: meta.state || g.state || "",
+        slug: meta.slug || g.slug || "",
+        lat: parseFloat(g.lat ?? meta.lat ?? lat),
+        lon: parseFloat(g.lon ?? g.lng ?? meta.lon ?? meta.lng ?? lon),
+        flavor: g.flavorOfDayName || meta.flavorOfDayName || g.flavor || "Unavailable",
+        description: g.flavorOfDayDescription || meta.flavorOfDayDescription || g.flavorDescription || ""
       };
     }
 
